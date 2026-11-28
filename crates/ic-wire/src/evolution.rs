@@ -109,6 +109,32 @@ pub(crate) fn decode_value<'de, T: Deserialize<'de>, R>(
     result
 }
 
+/// Encode a closed Serde core with its empty sparse extension block.
+///
+/// # Errors
+/// Returns a codec error if serialization fails or a configured limit is exceeded.
+pub fn encode_closed_core<T: Serialize + ?Sized>(
+    value: &T,
+    encoding: Encoding,
+    limits: Limits,
+) -> Result<Vec<u8>, Error> {
+    let root = Projected::empty(value);
+    encode_closed_with(&writer::payload_writer(&root), encoding, limits)
+}
+
+#[inline(never)]
+fn encode_closed_with(
+    write: &writer::PayloadWriter<'_>,
+    encoding: Encoding,
+    limits: Limits,
+) -> Result<Vec<u8>, Error> {
+    let mut out = Vec::new();
+    encode_value_into_with(&mut out, encoding, limits, |output, header, context| {
+        writer::write_projected_vec_with(write, context.budget, header, context.byte_limit, output)
+    })?;
+    Ok(out)
+}
+
 /// Prepare envelopes in caller-owned scratch space and encode the resulting DTO.
 ///
 /// Envelope preparation, DTO sizing and DTO writing each debit the same meter.

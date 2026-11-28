@@ -9,9 +9,9 @@ use serde::Serialize;
 
 // Dispatch once per pass so framing, reservation and error handling are shared
 // across root types. Field serialization stays statically dispatched.
-type PayloadWriter<'a> = dyn Fn(&Budget, Output<'_>) -> Result<usize, Error> + 'a;
+pub(super) type PayloadWriter<'a> = dyn Fn(&Budget, Output<'_>) -> Result<usize, Error> + 'a;
 
-fn payload_writer<T: Serialize + ?Sized>(
+pub(super) fn payload_writer<T: Serialize + ?Sized>(
     value: &T,
 ) -> impl Fn(&Budget, Output<'_>) -> Result<usize, Error> + '_ {
     move |budget, output| {
@@ -159,7 +159,7 @@ pub(super) fn write_projected_vec<T: Serialize>(
 }
 
 #[inline(never)]
-fn write_projected_vec_with(
+pub(super) fn write_projected_vec_with(
     write: &PayloadWriter<'_>,
     budget: &Budget,
     header: Option<[u8; HEADER_BYTES]>,
@@ -333,7 +333,7 @@ impl<const CHARGE_SCRATCH: bool> Flavor for BoundedSlice<'_, '_, CHARGE_SCRATCH>
 }
 
 // Allocation capacity is not admission: every write is capped at preflight size.
-enum Output<'a> {
+pub(super) enum Output<'a> {
     Count(usize),
     Buffer {
         bytes: &'a mut Vec<u8>,

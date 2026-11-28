@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.33.2] - 2026-11-28
+
+### 🔧 Changed
+
+- Add `evolution::encode_closed_core` for Serde values with an empty sparse
+  extension block. It shares bounded encoding across endpoint types. Switching
+  Canic to this helper saved 61,946 bytes in Toko Project's release Wasm and
+  35,314 bytes after a Binaryen size pass, with identical encoded bytes.
+
 ## [0.33.1] - 2026-11-28
 
 ### 🔧 Changed
