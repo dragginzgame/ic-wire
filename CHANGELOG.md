@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.34.0] - 2026-11-28
+
+### ⚠️ Breaking
+
+- Closed enum variants now reject `#[wire(id = N, required)]` on an `Option<T>`
+  field at derive time, matching named records. Use `#[wire(id = N)]` for an
+  optional extension or a non-optional `T` for a required extension. Either
+  edit changes the representation of the previously accepted field.
+
+### 🔧 Changed
+
+- Share frame header construction between encoding and validation. Payload sizing
+  now reports a budget refusal even if a custom serializer catches the error.
+- Reuse validated request and reply roots when generating TypeScript clients
+  and manifests.
+
 ## [0.33.2] - 2026-11-28
 
 ### 🔧 Changed

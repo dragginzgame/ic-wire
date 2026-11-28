@@ -25,16 +25,39 @@ pub enum Direction {
     Response,
 }
 
+impl Encoding {
+    pub(crate) const fn header_len(self) -> usize {
+        match self {
+            Self::Payload => 0,
+            Self::Frame { .. } => HEADER_BYTES,
+        }
+    }
+
+    pub(crate) fn header(self) -> Option<[u8; HEADER_BYTES]> {
+        match self {
+            Self::Payload => None,
+            Self::Frame { method, direction } => Some(frame_header(method, direction)),
+        }
+    }
+}
+
+fn frame_header(method: u64, direction: Direction) -> [u8; HEADER_BYTES] {
+    let mut header = [0; HEADER_BYTES];
+    header[..2].copy_from_slice(b"IW");
+    header[2..10].copy_from_slice(&method.to_le_bytes());
+    header[10] = match direction {
+        Direction::Request => 0,
+        Direction::Response => 1,
+    };
+    header
+}
+
 pub(crate) fn validate_header(
     method: u64,
     direction: Direction,
     header: &[u8; HEADER_BYTES],
 ) -> Result<(), Error> {
-    let direction = match direction {
-        Direction::Request => 0,
-        Direction::Response => 1,
-    };
-    if header[..2] != *b"IW" || header[2..10] != method.to_le_bytes() || header[10] != direction {
+    if *header != frame_header(method, direction) {
         return Err(Error::Identity);
     }
 

@@ -83,6 +83,8 @@ fn checks_inline_record_and_tuple_positions() {
         "struct Empty {}",
         "struct EmptyTuple();",
         "struct EmptyUnit;",
+        "enum Message { Item { #[wire(id = 7)] note: Option<u8> } }",
+        "enum Message { Item { #[wire(id = 7, required)] note: u8 } }",
     ] {
         let input = syn::parse_str(input).unwrap();
         assert!(expand(&input).is_ok());
@@ -107,6 +109,8 @@ fn checks_inline_record_and_tuple_positions() {
         "#[wire(record)] struct Message { tag: u16 }",
         "#[wire(sparse)] struct Message;",
         "enum Empty {}",
+        "enum Message { Item { #[wire(id = 7, required)] note: Option<u8> } }",
+        "enum Message { Item { #[wire(id = 7, required)] note: ::core::option::Option<u8> } }",
     ] {
         let input = syn::parse_str(input).unwrap();
         assert!(expand(&input).is_err());

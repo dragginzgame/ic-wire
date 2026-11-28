@@ -219,21 +219,24 @@ impl ValidatedRegistry {
             return Err(GenerationError::Complexity);
         }
         Self::admit_runtime_module(runtime_module)?;
-        self.admit_methods(methods.iter())?;
+        let method_roots = self.admit_methods(methods.iter())?;
         let mut output = Output::new(self.output_bytes);
         self.render_methods(&mut output, methods, runtime_module)
             .map_err(|_| GenerationError::Complexity)?;
-        let roots = methods.iter().flat_map(|method| {
-            [("request", method.request), ("response", method.response)].map(|(direction, root)| {
-                Ok((
-                    format!(
-                        "/methods/{}/{direction}",
-                        super::advice::escape(method.export)
-                    ),
-                    self.root_index(root)?,
-                ))
-            })
-        });
+        let roots = methods
+            .iter()
+            .zip(method_roots)
+            .flat_map(|(method, [request, response])| {
+                [("request", request), ("response", response)].map(|(direction, root)| {
+                    Ok((
+                        format!(
+                            "/methods/{}/{direction}",
+                            super::advice::escape(method.export)
+                        ),
+                        root,
+                    ))
+                })
+            });
         let report = self.lint_roots(roots, acknowledgements)?;
         diagnostics(report);
 
@@ -243,27 +246,29 @@ impl ValidatedRegistry {
     fn admit_methods<'a>(
         &self,
         methods: impl Iterator<Item = &'a Method<'a>>,
-    ) -> Result<(), GenerationError> {
+    ) -> Result<Vec<[usize; 2]>, GenerationError> {
         let mut names = BTreeSet::new();
         let mut ids = BTreeSet::new();
         let mut roots = Vec::new();
         for method in methods {
-            for (root, limits) in [
-                (method.request, method.request_limits),
-                (method.response, method.response_limits),
-            ] {
+            let admit = |root, limits: PayloadLimits| {
                 let id = self.admit_client(method.export, root, limits)?;
-                roots.push(id);
                 if limits.bytes > MAX_SAFE_INTEGER - HEADER_BYTES as u64 {
                     return Err(GenerationError::Complexity);
                 }
-            }
+                Ok(id)
+            };
+            roots.push([
+                admit(method.request, method.request_limits)?,
+                admit(method.response, method.response_limits)?,
+            ]);
             if !names.insert(method.export) || !ids.insert(method.id) {
                 return Err(GenerationError::Schema);
             }
         }
 
-        self.validate_message_roots(&roots)
+        self.validate_message_roots(roots.as_flattened())?;
+        Ok(roots)
     }
 
     fn render_methods(
@@ -760,20 +765,16 @@ impl ValidatedRegistry {
         if endpoints.len() > self.output_bytes {
             return Err(GenerationError::Complexity);
         }
-        self.admit_methods(endpoints.iter().map(|(_, method)| method))?;
+        let method_roots = self.admit_methods(endpoints.iter().map(|(_, method)| method))?;
         let mut documents = BTreeMap::new();
         let mut remaining = self.output_bytes;
-        for &(endpoint, method) in endpoints {
+        for (&(endpoint, method), roots) in endpoints.iter().zip(method_roots) {
             if endpoint.len() > remaining {
                 return Err(GenerationError::Complexity);
             }
             if endpoint.is_empty() || documents.contains_key(endpoint) {
                 return Err(GenerationError::Schema);
             }
-            let roots = [
-                self.root_index(method.request)?,
-                self.root_index(method.response)?,
-            ];
             let mut output = Output::new(remaining);
             self.render_manifest(&mut output, endpoint, &method, roots)
                 .map_err(|_| GenerationError::Complexity)?;

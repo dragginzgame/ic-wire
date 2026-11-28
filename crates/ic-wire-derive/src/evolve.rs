@@ -8,6 +8,7 @@ pub(super) use record::expand as expand_record;
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
 use std::collections::BTreeSet;
+use syn::ext::IdentExt;
 use syn::{
     Attribute, Data, DeriveInput, Fields, GenericArgument, Ident, Lifetime, LitInt, LitStr, Path,
     PathArguments, Type,
@@ -153,10 +154,7 @@ fn identity(key: &Ident, attrs: &[Attribute], extension: bool) -> syn::Result<(u
     let id = id
         .filter(|id| *id > 0)
         .ok_or_else(|| syn::Error::new_spanned(key, "expected a positive wire(id = N)"))?;
-    let name = name.unwrap_or_else(|| {
-        let name = key.to_string();
-        name.strip_prefix("r#").unwrap_or(&name).to_owned()
-    });
+    let name = name.unwrap_or_else(|| key.unraw().to_string());
     if name.is_empty() {
         return Err(syn::Error::new_spanned(
             key,

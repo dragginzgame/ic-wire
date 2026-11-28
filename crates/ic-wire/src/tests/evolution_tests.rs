@@ -4,7 +4,7 @@ use crate::{
     Direction, Encoding, Error, LimitKind, Limits,
     evolution::{
         Extensions, ExtensionsWriter, OpaqueOpen, ReadContext, WriteContext, decode_value,
-        encode_value_into, encode_value_to_slice, encode_value_to_slice_with,
+        encode_projected_to_slice_with, encode_value_into, encode_value_to_slice,
     },
 };
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeTuple};
@@ -563,7 +563,7 @@ fn projected_slice_keeps_frame_bytes_and_shared_admission() {
 }
 
 #[test]
-fn projected_slice_keeps_swallowed_final_output_refusals() {
+fn sizing_and_slice_output_keep_swallowed_refusals() {
     struct Catches;
     impl Serialize for Catches {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -573,6 +573,11 @@ fn projected_slice_keeps_swallowed_final_output_refusals() {
         }
     }
 
+    // The tuple itself fits the node budget, but its child does not.
+    assert_eq!(
+        crate::encode::encoded_len(&Catches, Encoding::Payload, Limits { nodes: 4, ..LIMITS }),
+        Err(Error::Limit(LimitKind::Nodes))
+    );
     let mut output = [0; 1];
     assert_eq!(
         encode_value_to_slice(&mut output, Encoding::Payload, LIMITS, |_| Ok(Catches)),
@@ -607,7 +612,7 @@ fn scoped_slice_stages_a_borrowed_dto_during_the_final_write() {
             nodes,
             ..LIMITS
         };
-        encode_value_to_slice_with(&mut output, Encoding::Payload, limits, |mut destination| {
+        encode_projected_to_slice_with(&mut output, Encoding::Payload, limits, |mut destination| {
             let context = destination.context();
             destination.write_value(&Lazy(&context))
         })
@@ -621,13 +626,13 @@ fn scoped_slice_stages_a_borrowed_dto_during_the_final_write() {
 fn scoped_slice_publishes_only_after_one_successful_write_and_callback() {
     let mut output = [0xbb; 12];
     assert_eq!(
-        encode_value_to_slice_with(&mut output, FRAME, LIMITS, |_| Ok(())),
+        encode_projected_to_slice_with(&mut output, FRAME, LIMITS, |_| Ok(())),
         Err(Error::Malformed)
     );
     assert_eq!(output, [0xbb; 12]);
 
     assert_eq!(
-        encode_value_to_slice_with(&mut output, FRAME, LIMITS, |mut destination| {
+        encode_projected_to_slice_with(&mut output, FRAME, LIMITS, |mut destination| {
             destination.write_value(&7_u8)?;
             Err(Error::Incompatible)
         }),
@@ -637,7 +642,7 @@ fn scoped_slice_publishes_only_after_one_successful_write_and_callback() {
 
     let limits = Limits { nodes: 4, ..LIMITS };
     assert_eq!(
-        encode_value_to_slice_with(&mut output, FRAME, limits, |mut destination| {
+        encode_projected_to_slice_with(&mut output, FRAME, limits, |mut destination| {
             let context = destination.context();
             destination.write_value(&7_u8)?;
             let _ = context.nested(|_| Ok(()));
@@ -647,14 +652,14 @@ fn scoped_slice_publishes_only_after_one_successful_write_and_callback() {
     );
     assert_eq!(output[..11], [0xbb; 11]);
 
-    let bytes = encode_value_to_slice_with(&mut output, FRAME, LIMITS, |mut destination| {
+    let bytes = encode_projected_to_slice_with(&mut output, FRAME, LIMITS, |mut destination| {
         destination.write_value(&7_u8)
     })
     .unwrap();
     assert_eq!(bytes, [b'I', b'W', 7, 0, 0, 0, 0, 0, 0, 0, 1, 7]);
 
     let bytes =
-        encode_value_to_slice_with(&mut [], Encoding::Payload, LIMITS, |mut destination| {
+        encode_projected_to_slice_with(&mut [], Encoding::Payload, LIMITS, |mut destination| {
             destination.write_value(&())
         })
         .unwrap();
@@ -744,6 +749,38 @@ fn extensions_inside_a_recursive_tuple_slot_keep_the_fixed_neighbors() {
             assert_eq!(
                 chain,
                 [(7, false), (10, writer_knows_marker && reader_knows_marker)]
+            );
+        }
+    }
+}
+
+#[test]
+fn closed_core_matches_empty_projection_under_the_same_limits() {
+    let value = 128u16;
+    let encode = crate::evolution::encode_closed_core;
+    assert_eq!(
+        encode(&value, Encoding::Payload, LIMITS).unwrap(),
+        [128, 1, 0]
+    );
+    for encoding in [Encoding::Payload, FRAME] {
+        for limits in [
+            LIMITS,
+            Limits { bytes: 2, ..LIMITS },
+            Limits { nodes: 1, ..LIMITS },
+            Limits { depth: 1, ..LIMITS },
+            Limits {
+                allocation: 1,
+                ..LIMITS
+            },
+        ] {
+            let mut output = Vec::new();
+            let projected =
+                crate::evolution::encode_projected_into(&mut output, encoding, limits, |_| {
+                    Ok(crate::evolution::Projected::empty(&value))
+                });
+            assert_eq!(
+                encode(&value, encoding, limits).as_deref(),
+                projected.as_ref().copied()
             );
         }
     }

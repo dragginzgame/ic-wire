@@ -3,6 +3,7 @@
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
 use std::collections::BTreeSet;
+use syn::ext::IdentExt;
 use syn::{
     Data, DeriveInput, Field, Fields, GenericParam, Ident, Index, Lifetime, LifetimeParam, LitInt,
     LitStr, Member, Path, Type,
@@ -26,6 +27,14 @@ struct Layout<'a> {
     extensions: Vec<Addition<'a>>,
 }
 
+impl Layout<'_> {
+    fn slots(&self) -> impl Iterator<Item = &Slot<'_>> {
+        self.core
+            .iter()
+            .chain(self.extensions.iter().map(|addition| &addition.slot))
+    }
+}
+
 #[derive(Default)]
 struct FieldOptions {
     id: Option<u32>,
@@ -33,9 +42,13 @@ struct FieldOptions {
     required: bool,
 }
 
-pub(crate) fn expand(input: &DeriveInput, owner: &Path) -> syn::Result<TokenStream> {
+pub(crate) fn expand(
+    input: &DeriveInput,
+    owner: &Path,
+    prepare: Option<&Ident>,
+) -> syn::Result<TokenStream> {
     let layout = layout(input)?;
-    let codec = codec(input, owner, &layout, None);
+    let codec = codec(input, owner, &layout, prepare);
     let schema = schema(input, owner, &layout);
     Ok(quote! {
         #codec
@@ -48,16 +61,14 @@ pub(super) fn variant(
     owner: &Path,
     prepare: &Ident,
 ) -> syn::Result<TokenStream> {
-    let layout = layout(input)?;
-    let codec = codec(input, owner, &layout, Some(prepare));
-    let schema = schema(input, owner, &layout);
+    let implementation = expand(input, owner, Some(prepare))?;
     let mut declaration = input.clone();
     if let Data::Struct(data) = &mut declaration.data {
         for field in &mut data.fields {
             field.attrs.clear();
         }
     }
-    Ok(quote!(#declaration #codec #owner::__wire_evolution_schema! { #schema }))
+    Ok(quote!(#declaration #implementation))
 }
 
 fn layout(input: &DeriveInput) -> syn::Result<Layout<'_>> {
@@ -91,10 +102,7 @@ fn layout(input: &DeriveInput) -> syn::Result<Layout<'_>> {
             }
             (None, None) => format!("slot{}", position + 1),
             (Some(_), Some(name)) => name,
-            (Some(ident), None) => {
-                let name = ident.to_string();
-                name.strip_prefix("r#").unwrap_or(&name).to_owned()
-            }
+            (Some(ident), None) => ident.unraw().to_string(),
         };
         if name.is_empty() || !names.insert(name.clone()) {
             return Err(syn::Error::new_spanned(
@@ -115,17 +123,10 @@ fn layout(input: &DeriveInput) -> syn::Result<Layout<'_>> {
                     "tuple extension IDs are one-based positions",
                 ));
             }
-            let optional = super::optional_content(&field.ty);
             let ty = if required {
-                if tuple || optional.is_some() {
-                    return Err(syn::Error::new_spanned(
-                        field,
-                        "wire(required) requires a non-optional named extension field",
-                    ));
-                }
                 &field.ty
             } else {
-                optional.ok_or_else(|| {
+                super::optional_content(&field.ty).ok_or_else(|| {
                     syn::Error::new_spanned(
                         field,
                         "wire(id = N) in an inline record requires Option<T> or wire(required)",
@@ -212,6 +213,16 @@ fn field_attributes(field: &Field) -> syn::Result<FieldOptions> {
             Ok(())
         })?;
     }
+    // Validate the declared type before a closed variant replaces it with a type parameter.
+    if options.required
+        && options.id.is_some()
+        && (field.ident.is_none() || super::optional_content(&field.ty).is_some())
+    {
+        return Err(syn::Error::new_spanned(
+            field,
+            "wire(required) requires a non-optional named extension field",
+        ));
+    }
     Ok(options)
 }
 
@@ -224,11 +235,7 @@ fn schema(input: &DeriveInput, owner: &Path, layout: &Layout<'_>) -> TokenStream
         ("extension-record", "fields")
     };
     let mut generics = input.generics.clone();
-    for slot in layout
-        .core
-        .iter()
-        .chain(layout.extensions.iter().map(|addition| &addition.slot))
-    {
+    for slot in layout.slots() {
         let ty = slot.ty;
         generics
             .make_where_clause()
@@ -391,11 +398,7 @@ fn codec(
     generics
         .params
         .insert(0, GenericParam::Lifetime(LifetimeParam::new(de.clone())));
-    for slot in layout
-        .core
-        .iter()
-        .chain(layout.extensions.iter().map(|addition| &addition.slot))
-    {
+    for slot in layout.slots() {
         let ty = slot.ty;
         generics
             .make_where_clause()
@@ -469,7 +472,7 @@ fn codec(
         let field = format_ident!(
             "__wire_arg_{}",
             match member {
-                Member::Named(id) => id.to_string().trim_start_matches("r#").to_owned(),
+                Member::Named(id) => id.unraw().to_string(),
                 Member::Unnamed(index) => index.index.to_string(),
             }
         );

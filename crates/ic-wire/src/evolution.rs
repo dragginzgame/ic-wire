@@ -173,8 +173,8 @@ fn encode_value_into_with(
     write: impl FnOnce(&mut Vec<u8>, Option<[u8; HEADER_BYTES]>, &WriteContext<'_>) -> Result<(), Error>,
 ) -> Result<&[u8], Error> {
     output.clear();
-    let header = writer::frame_header(encoding);
-    let prefix = if header.is_some() { HEADER_BYTES } else { 0 };
+    let header = encoding.header();
+    let prefix = encoding.header_len();
     let limits = limits.without_prefix(prefix)?;
     let budget = Budget::new(limits);
     budget.check()?;
@@ -197,7 +197,13 @@ fn write_value_into<T: Serialize>(
     context: &WriteContext<'_>,
     value: &T,
 ) -> Result<(), Error> {
-    writer::write_projected_vec(value, context.budget, header, context.byte_limit, output)
+    writer::write_projected_vec_with(
+        &writer::payload_writer(value),
+        context.budget,
+        header,
+        context.byte_limit,
+        output,
+    )
 }
 
 /// Measure an already projected message, including its root block and any frame header.
@@ -238,7 +244,7 @@ pub(crate) fn encode_value_to_slice<T: Serialize>(
     limits: Limits,
     prepare: impl FnOnce(&WriteContext<'_>) -> Result<T, Error>,
 ) -> Result<&[u8], Error> {
-    encode_value_to_slice_with(output, encoding, limits, |mut destination| {
+    encode_projected_to_slice_with(output, encoding, limits, |mut destination| {
         let context = destination.context();
         let dto = prepare(&context);
         context.budget.check()?;
@@ -263,17 +269,8 @@ pub fn encode_projected_to_slice_with(
     limits: Limits,
     write: impl FnOnce(ProjectedOutput<'_>) -> Result<(), Error>,
 ) -> Result<&[u8], Error> {
-    encode_value_to_slice_with(output, encoding, limits, write)
-}
-
-pub(crate) fn encode_value_to_slice_with(
-    output: &mut [u8],
-    encoding: Encoding,
-    limits: Limits,
-    write: impl FnOnce(ProjectedOutput<'_>) -> Result<(), Error>,
-) -> Result<&[u8], Error> {
-    let header = writer::frame_header(encoding);
-    let prefix = if header.is_some() { HEADER_BYTES } else { 0 };
+    let header = encoding.header();
+    let prefix = encoding.header_len();
     let limits = limits.without_prefix(prefix)?;
     let budget = Budget::new(limits);
     budget.check()?;
@@ -448,7 +445,7 @@ impl WriteContext<'_> {
             LimitKind::Bytes
         };
         let cap = scratch.len().min(byte_limit);
-        writer::write_scratch(
+        writer::write_bounded_slice::<_, true>(
             value,
             self.budget,
             self.depth,

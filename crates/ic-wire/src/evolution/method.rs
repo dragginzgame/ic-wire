@@ -72,7 +72,7 @@ pub fn encoded_len<'de, T: InlineMessage<'de>>(
     encoding: Encoding,
     limits: Limits,
 ) -> Result<usize, Error> {
-    let prefix = super::writer::frame_header(encoding).map_or(0, |_| crate::framing::HEADER_BYTES);
+    let prefix = encoding.header_len();
     let limits = limits.without_prefix(prefix)?;
     let budget = crate::meter::Budget::new(limits);
     budget.check()?;
@@ -122,7 +122,7 @@ pub fn encode_to_slice<'out, 'de, T: InlineMessage<'de>>(
     limits: Limits,
     output: &'out mut [u8],
 ) -> Result<&'out [u8], Error> {
-    super::encode_value_to_slice_with(output, encoding, limits, |mut destination| {
+    super::encode_projected_to_slice_with(output, encoding, limits, |mut destination| {
         let context = destination.context();
         super::inline::with_scratch(T::MAY_STAGE, context.budget, |scratch| {
             let (prepared, _) = value.prepare(&context, scratch)?;

@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "ic-wire"
-version = "0.33.2"
+version = "0.34.0"
 dependencies = [
  "bytemuck",
  "ic-platform-types",
@@ -72,7 +72,7 @@ dependencies = [
 
 [[package]]
 name = "ic-wire-derive"
-version = "0.33.2"
+version = "0.34.0"
 dependencies = [
  "proc-macro2",
  "quote",

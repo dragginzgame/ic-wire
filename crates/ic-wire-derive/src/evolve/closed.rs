@@ -3,6 +3,7 @@
 use super::record;
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
+use syn::ext::IdentExt;
 use syn::{Data, DeriveInput, Fields, GenericParam, Index, Lifetime, LifetimeParam, Path};
 
 pub(crate) fn expand(input: &DeriveInput, owner: &Path) -> syn::Result<TokenStream> {
@@ -49,7 +50,7 @@ pub(crate) fn expand(input: &DeriveInput, owner: &Path) -> syn::Result<TokenStre
         }
         let tag = &variant.ident;
         let (rename, _) = crate::member_attributes(&variant.attrs, false, None)?;
-        let label = rename.unwrap_or_else(|| tag.to_string().trim_start_matches("r#").to_string());
+        let label = rename.unwrap_or_else(|| tag.unraw().to_string());
         if matches!(variant.fields, Fields::Unit) {
             variants.push(quote!(#tag));
             prepares.push(quote!(Self::#tag => (#proxy::#tag,#scratch)));
@@ -85,11 +86,7 @@ pub(crate) fn expand(input: &DeriveInput, owner: &Path) -> syn::Result<TokenStre
                 quote!(Self::#tag(#item)),
             )
         } else {
-            let helper = format_ident!(
-                "__WireBody{}Variant{}",
-                name.to_string().trim_start_matches("r#"),
-                index
-            );
+            let helper = format_ident!("__WireBody{}Variant{}", name.unraw().to_string(), index);
             let method = local("__prepare_parts");
             let mut fields = variant.fields.clone();
             let mut arguments = Vec::new();

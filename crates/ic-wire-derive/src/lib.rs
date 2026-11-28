@@ -5,6 +5,7 @@ mod tests;
 
 use proc_macro::TokenStream;
 use quote::{ToTokens, format_ident, quote};
+use syn::ext::IdentExt;
 use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
 /// Derive the bounded sparse network projection for an application type.
@@ -87,9 +88,7 @@ fn fields(
         } else {
             let value = projection(&field.ty, adapter, context);
             if let Some(ident) = &field.ident {
-                let name = ident.to_string();
-                let name =
-                    rename.unwrap_or_else(|| name.strip_prefix("r#").unwrap_or(&name).to_owned());
+                let name = rename.unwrap_or_else(|| ident.unraw().to_string());
                 entries.push(quote!({"name":#name,"value":#value}));
             } else if rename.is_some() {
                 return Err(syn::Error::new_spanned(
@@ -212,7 +211,7 @@ fn local_name(input: &DeriveInput, base: &str) -> syn::Ident {
 fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let owner = type_options(input)?;
     match &input.data {
-        Data::Struct(_) => evolve::expand_record(input, &owner),
+        Data::Struct(_) => evolve::expand_record(input, &owner, None),
         Data::Enum(_) => evolve::expand_enum(input, &owner),
         Data::Union(data) => Err(syn::Error::new_spanned(
             data.union_token,
@@ -240,9 +239,7 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
                         "explicit discriminants are not qualified",
                     ));
                 }
-                let name = variant.ident.to_string();
-                let name = renamed_variant
-                    .unwrap_or_else(|| name.strip_prefix("r#").unwrap_or(&name).to_owned());
+                let name = renamed_variant.unwrap_or_else(|| variant.ident.unraw().to_string());
                 let value = if let Fields::Unnamed(unnamed) = &variant.fields {
                     if unnamed.unnamed.len() == 1 {
                         let bytes = unnamed_attributes(&unnamed.unnamed[0].attrs, &owner)?;

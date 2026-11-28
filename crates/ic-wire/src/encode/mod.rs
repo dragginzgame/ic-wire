@@ -2,7 +2,7 @@
 
 mod admitted;
 
-use crate::{Direction, Encoding, Error, Limits, framing::HEADER_BYTES, meter::Budget};
+use crate::{Encoding, Error, Limits, framing::HEADER_BYTES, meter::Budget};
 use alloc::vec::Vec;
 use postcard::ser_flavors::Flavor;
 use serde::Serialize;
@@ -32,33 +32,14 @@ fn preflight(
     encoding: Encoding,
     limits: Limits,
 ) -> Result<(Option<[u8; HEADER_BYTES]>, usize), Error> {
-    let header = frame_header(encoding);
-    let prefix = if header.is_some() { HEADER_BYTES } else { 0 };
+    let header = encoding.header();
+    let prefix = encoding.header_len();
     let payload_limits = limits.without_prefix(prefix)?;
     let budget = Budget::new(payload_limits);
-    let size = write(&budget, Output::Count(0))?;
-    if size > payload_limits.bytes {
-        return Err(Error::Limit(crate::LimitKind::Bytes));
-    }
+    let size = measured_size(write, &budget, payload_limits.bytes)?;
 
     // The byte allowance was reduced by prefix before sizing, so addition fits.
     Ok((header, size + prefix))
-}
-
-pub(super) fn frame_header(encoding: Encoding) -> Option<[u8; HEADER_BYTES]> {
-    match encoding {
-        Encoding::Payload => None,
-        Encoding::Frame { method, direction } => {
-            let mut header = [0; HEADER_BYTES];
-            header[..2].copy_from_slice(b"IW");
-            header[2..10].copy_from_slice(&method.to_le_bytes());
-            header[10] = match direction {
-                Direction::Request => 0,
-                Direction::Response => 1,
-            };
-            Some(header)
-        }
-    }
 }
 
 /// Measure the complete selected encoding without allocating codec output.
@@ -146,16 +127,6 @@ fn measured_size(
         return Err(Error::Limit(crate::LimitKind::Bytes));
     }
     Ok(size)
-}
-
-pub(super) fn write_projected_vec<T: Serialize>(
-    value: &T,
-    budget: &Budget,
-    header: Option<[u8; HEADER_BYTES]>,
-    byte_limit: usize,
-    output: &mut Vec<u8>,
-) -> Result<(), Error> {
-    write_projected_vec_with(&payload_writer(value), budget, header, byte_limit, output)
 }
 
 #[inline(never)]
@@ -251,16 +222,6 @@ pub(super) fn write_payload<T: Serialize + ?Sized>(
     )
     .map(|payload| payload.len())
     .map_err(|_| budget.error())
-}
-
-pub(super) fn write_scratch<T: Serialize + ?Sized>(
-    value: &T,
-    budget: &Budget,
-    depth: usize,
-    output: &mut [u8],
-    capacity_kind: crate::LimitKind,
-) -> Result<usize, Error> {
-    write_bounded_slice::<T, true>(value, budget, depth, output, capacity_kind)
 }
 
 pub(super) fn write_bounded_slice<T: Serialize + ?Sized, const CHARGE_SCRATCH: bool>(
