@@ -455,3 +455,39 @@ fn tuple_schema_describes_only_wire_positions() {
     assert_eq!(tails[1]["required"], false);
     assert_eq!(items[2]["k"], "tuple");
 }
+
+#[test]
+fn required_evolve_field_distinguishes_absence_from_a_present_none() {
+    #[derive(Debug, PartialEq, Evolve)]
+    struct Fields {
+        #[wire(id = 2, required)]
+        note: Option<u8>,
+    }
+
+    let read = |bytes: &[u8]| {
+        decode_projected(
+            bytes,
+            Encoding::Payload,
+            LIMITS,
+            |root: Projected<'_, ()>, ctx| {
+                Fields::decode_extensions(ExtensionSlot::from_raw(root.extensions), ctx)
+            },
+        )
+    };
+    assert_eq!(read(&[0]), Err(Error::Incompatible));
+    assert_eq!(read(&[2, 2, 0]), Err(Error::Malformed)); // Present ID with an empty option payload.
+    for (note, expected) in [(None, &[3, 2, 1, 0][..]), (Some(7), &[4, 2, 2, 1, 7][..])] {
+        let fields = Fields { note };
+        let mut scratch = [0; 8];
+        let mut output = Vec::new();
+        encode_projected_into(&mut output, Encoding::Payload, LIMITS, |ctx| {
+            Ok(Projected::new(
+                (),
+                fields.encode_extensions(ctx, &mut scratch)?.into_raw(),
+            ))
+        })
+        .unwrap();
+        assert_eq!(output, expected);
+        assert_eq!(read(expected), Ok(fields));
+    }
+}

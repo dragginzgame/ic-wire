@@ -4,7 +4,7 @@ use super::record;
 use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
 use syn::ext::IdentExt;
-use syn::{Data, DeriveInput, Fields, GenericParam, Index, Lifetime, LifetimeParam, Path};
+use syn::{Data, DeriveInput, Fields, GenericParam, Lifetime, LifetimeParam, Path};
 
 pub(crate) fn expand(input: &DeriveInput, owner: &Path) -> syn::Result<TokenStream> {
     let Data::Enum(data) = &input.data else {
@@ -16,7 +16,7 @@ pub(crate) fn expand(input: &DeriveInput, owner: &Path) -> syn::Result<TokenStre
             "a Wire enum needs at least one variant",
         ));
     }
-    let local = |s: &str| crate::local_name(input, s);
+    let local = crate::local_names(input);
     let de = Lifetime::new(&format!("'{}", local("__wire_read")), Span::call_site());
     let stage = Lifetime::new(&format!("'{}", local("__wire_stage")), Span::call_site());
     let proxy = local("__WireVariant");
@@ -88,40 +88,10 @@ pub(crate) fn expand(input: &DeriveInput, owner: &Path) -> syn::Result<TokenStre
         } else {
             let helper = format_ident!("__WireBody{}Variant{}", name.unraw().to_string(), index);
             let method = local("__prepare_parts");
-            let mut fields = variant.fields.clone();
-            let mut arguments = Vec::new();
-            let mut parameters = Vec::new();
-            for (n, field) in fields.iter_mut().enumerate() {
-                let parameter = format_ident!("P{n}");
-                if let Some(inner) = record::optional_extension(field)? {
-                    arguments.push(inner.clone());
-                    field.ty = syn::parse_quote!(::core::option::Option<#parameter>);
-                } else {
-                    arguments.push(field.ty.clone());
-                    field.ty = syn::parse_quote!(#parameter);
-                }
-                parameters.push(parameter);
-            }
-            let decl = quote!(#helper <#(#parameters),*>);
-            let helper_input: DeriveInput = match fields {
-                Fields::Named(_) => syn::parse2(quote!(struct #decl #fields))?,
-                _ => syn::parse2(quote!(struct #decl #fields;))?,
-            };
-            declarations.push(record::variant(&helper_input, owner, &method)?);
-            let members: Vec<_> = variant
-                .fields
-                .iter()
-                .enumerate()
-                .map(|(i, f)| {
-                    f.ident.as_ref().map_or_else(
-                        || {
-                            let idx = Index::from(i);
-                            quote!(#idx)
-                        },
-                        |id| quote!(#id),
-                    )
-                })
-                .collect();
+            let (declaration, arguments) =
+                record::variant(&variant.fields, &helper, owner, &method)?;
+            declarations.push(declaration);
+            let members: Vec<_> = variant.fields.members().collect();
             let ty = quote!(#helper <#(#arguments),*>);
             for arg in arguments {
                 generics

@@ -27,21 +27,6 @@ pub(super) fn payload_writer<T: Serialize + ?Sized>(
     }
 }
 
-fn preflight(
-    write: &PayloadWriter<'_>,
-    encoding: Encoding,
-    limits: Limits,
-) -> Result<(Option<[u8; HEADER_BYTES]>, usize), Error> {
-    let header = encoding.header();
-    let prefix = encoding.header_len();
-    let payload_limits = limits.without_prefix(prefix)?;
-    let budget = Budget::new(payload_limits);
-    let size = measured_size(write, &budget, payload_limits.bytes)?;
-
-    // The byte allowance was reduced by prefix before sizing, so addition fits.
-    Ok((header, size + prefix))
-}
-
 /// Measure the complete selected encoding without allocating codec output.
 ///
 /// Custom Serialize code is trusted and must be deterministic across calls.
@@ -55,57 +40,10 @@ pub fn encoded_len<T: Serialize + ?Sized>(
     encoding: Encoding,
     limits: Limits,
 ) -> Result<usize, Error> {
-    preflight(&payload_writer(value), encoding, limits).map(|(_, size)| size)
-}
-
-/// Encode into owned storage after a complete sizing/admission pass.
-///
-/// # Errors
-/// Returns the same errors as [`encode_into`]. No partial output is returned.
-#[cfg(test)]
-pub fn encode<T: Serialize + ?Sized>(
-    value: &T,
-    encoding: Encoding,
-    limits: Limits,
-) -> Result<Vec<u8>, Error> {
-    let mut output = Vec::new();
-    encode_into(value, encoding, limits, &mut output)?;
-
-    Ok(output)
-}
-
-/// Encode into reusable storage, returning only the completed prefix.
-///
-/// Prior contents are cleared, including on error; capacity retention on failure
-/// is not promised. Keep retained retry bytes elsewhere. Preflight completes
-/// before codec output reservation. Custom serializers must be deterministic;
-/// writes remain bounded by preflight length even if a second pass grows.
-///
-/// # Errors
-/// Returns Limit for exhausted allowances, Allocation for failed output
-/// reservation, otherwise Malformed for serialization failure.
-#[cfg(test)]
-pub fn encode_into<'out, T: Serialize + ?Sized>(
-    value: &T,
-    encoding: Encoding,
-    limits: Limits,
-    output: &'out mut Vec<u8>,
-) -> Result<&'out [u8], Error> {
-    encode_into_with(&payload_writer(value), encoding, limits, output)?;
-    Ok(output)
-}
-
-#[inline(never)]
-#[cfg(test)]
-fn encode_into_with(
-    write: &PayloadWriter<'_>,
-    encoding: Encoding,
-    limits: Limits,
-    output: &mut Vec<u8>,
-) -> Result<(), Error> {
-    output.clear();
-    let (header, size) = preflight(write, encoding, limits)?;
-    write_vec_with(write, &Budget::new(limits), header, size, output)
+    let prefix = encoding.header_len();
+    let limits = limits.without_prefix(prefix)?;
+    let size = measured_size(&payload_writer(value), &Budget::new(limits), limits.bytes)?;
+    Ok(size + prefix)
 }
 
 pub(super) fn projected_size<T: Serialize>(
@@ -170,58 +108,6 @@ fn write_vec_with(
     )?;
     *output = bytes;
     Ok(())
-}
-
-/// Encode into caller storage without allocating codec output.
-///
-/// A short destination is rejected before writing. Other failures may modify
-/// storage; only a successful returned slice may be published. Custom Serialize
-/// work is trusted and may allocate independently. Caller capacity does not
-/// reduce the configured allocation allowance.
-///
-/// # Errors
-/// Returns Limit for exhausted allowances or a short destination, otherwise
-/// Malformed for serialization failure (including growth between passes).
-#[cfg(test)]
-pub fn encode_to_slice<'out, T: Serialize + ?Sized>(
-    value: &T,
-    encoding: Encoding,
-    limits: Limits,
-    output: &'out mut [u8],
-) -> Result<&'out [u8], Error> {
-    let (header, size) = preflight(&payload_writer(value), encoding, limits)?;
-    let output = output
-        .get_mut(..size)
-        .ok_or(Error::Limit(crate::LimitKind::Output))?;
-    let prefix = if let Some(header) = header {
-        output[..HEADER_BYTES].copy_from_slice(&header);
-
-        HEADER_BYTES
-    } else {
-        0
-    };
-    let written = prefix + write_payload(value, &Budget::new(limits), 1, &mut output[prefix..])?;
-
-    Ok(&output[..written])
-}
-
-#[cfg(test)]
-pub(super) fn write_payload<T: Serialize + ?Sized>(
-    value: &T,
-    budget: &Budget,
-    depth: usize,
-    output: &mut [u8],
-) -> Result<usize, Error> {
-    postcard::to_slice(
-        &admitted::Bounded {
-            value,
-            budget,
-            depth,
-        },
-        output,
-    )
-    .map(|payload| payload.len())
-    .map_err(|_| budget.error())
 }
 
 pub(super) fn write_bounded_slice<T: Serialize + ?Sized, const CHARGE_SCRATCH: bool>(

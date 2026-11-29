@@ -1,9 +1,9 @@
 //! Literal field contracts and bounded visitor/custody checks.
 
+use super::encode_tests::destinations;
 use crate::{
     Bytes, BytesRef, Direction, Encoding, Error, LimitKind, Limits, List, Text, TextRef,
-    decode::decode,
-    encode::{encode, encode_into, encode_to_slice},
+    decode::decode, encode::encoded_len,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{cell::Cell, thread_local, vec, vec::Vec};
@@ -53,31 +53,20 @@ fn constructors_admit_exact_bounds_without_copying() {
 
 #[test]
 fn literal_fields_and_ordinary_vectors_keep_their_representations() {
-    assert_eq!(
-        encode(
-            &Bytes::<2>::new(vec![9, 10]).unwrap(),
-            Encoding::Payload,
-            limits()
-        )
-        .unwrap(),
-        [2, 9, 10]
+    destinations(
+        &Bytes::<2>::new(vec![9, 10]).unwrap(),
+        &[2, 9, 10],
+        Encoding::Payload,
     );
-    assert_eq!(
-        encode(
-            &Text::<2>::new("é".into()).unwrap(),
-            Encoding::Payload,
-            limits()
-        )
-        .unwrap(),
-        [2, 0xc3, 0xa9]
+    destinations(
+        &Text::<2>::new("é".into()).unwrap(),
+        &[2, 0xc3, 0xa9],
+        Encoding::Payload,
     );
     let list = List::<i16, 2>::new(vec![0, 32767]).unwrap();
     let literal = [2, 0, 0xfe, 0xff, 3];
-    assert_eq!(encode(&list, Encoding::Payload, limits()).unwrap(), literal);
-    assert_eq!(
-        encode(&vec![0_i16, 32767], Encoding::Payload, limits()).unwrap(),
-        literal
-    );
+    destinations(&list, &literal, Encoding::Payload);
+    destinations(&vec![0_i16, 32767], &literal, Encoding::Payload);
     assert_eq!(
         decode::<List<i16, 2>>(&literal, Encoding::Payload, limits())
             .unwrap()
@@ -107,13 +96,13 @@ fn bulk_and_list_admission_remain_distinct_despite_equal_bytes() {
         nodes: 4,
         depth: 3,
     };
-    assert_eq!(encode(&bulk, Encoding::Payload, exact).unwrap(), [2, 9, 10]);
+    assert_eq!(encoded_len(&bulk, Encoding::Payload, exact), Ok(3));
     assert_eq!(
-        encode(&vec![9_u8, 10], Encoding::Payload, exact),
+        encoded_len(&vec![9_u8, 10], Encoding::Payload, exact),
         Err(Error::Limit(LimitKind::Depth))
     );
     assert_eq!(
-        encode(
+        encoded_len(
             &bulk,
             Encoding::Payload,
             Limits {
@@ -224,8 +213,8 @@ fn borrowed_fields_point_into_input_and_refuse_transient_visits() {
     let text: TextRef<'_, 2> = decode(&input, Encoding::Payload, limits()).unwrap();
     assert_eq!(bytes.as_slice().as_ptr(), input[1..].as_ptr());
     assert_eq!(text.as_str().as_ptr(), input[1..].as_ptr());
-    assert_eq!(encode(&bytes, Encoding::Payload, limits()).unwrap(), input);
-    assert_eq!(encode(&text, Encoding::Payload, limits()).unwrap(), input);
+    destinations(&bytes, &input, Encoding::Payload);
+    destinations(&text, &input, Encoding::Payload);
     let transient = serde::de::value::BytesDeserializer::<serde::de::value::Error>::new(b"ab");
     assert!(BytesRef::<2>::deserialize(transient).is_err());
     let transient = serde::de::value::StrDeserializer::<serde::de::value::Error>::new("ab");
@@ -320,17 +309,7 @@ fn bounded_record_matches_literal_payload_and_both_frame_directions() {
             } => vec![b'I', b'W', 7, 0, 0, 0, 0, 0, 0, 0, 1],
         };
         expected.extend_from_slice(&payload);
-        assert_eq!(encode(&record, encoding, limits()).unwrap(), expected);
-        let mut reused = vec![255];
-        assert_eq!(
-            encode_into(&record, encoding, limits(), &mut reused).unwrap(),
-            expected
-        );
-        let mut storage = [255; 128];
-        assert_eq!(
-            encode_to_slice(&record, encoding, limits(), &mut storage).unwrap(),
-            expected
-        );
+        destinations(&record, &expected, encoding);
         assert_eq!(
             decode::<Record>(&expected, encoding, limits()).unwrap(),
             record

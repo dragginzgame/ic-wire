@@ -496,7 +496,23 @@ function readValue(schema: Schema, input: Reader, budget: Budget, depth: number,
     default: return fail('value');
   }
 }
-function decodeError(error: unknown): never { if (error instanceof WireError) throw error; return fail('malformed'); }
+function decodePayload(
+  bytes: Uint8Array, schema: Schema, types: Types, checks: Checks,
+  nodes: number, depth: number, frameId?: bigint,
+): unknown {
+  try {
+    const input = new Reader(bytes, frameId === undefined ? 0 : headerBytes);
+    if (frameId !== undefined && input.view.getBigUint64(2, true) !== frameId) return fail('identity');
+    const budget = new Budget(nodes, depth);
+    const value = read(schema, input, budget, 1, types, checks);
+    if (input.offset !== bytes.length) return fail('malformed');
+    if (budget.incompatible !== 0) return fail('incompatible');
+    return value;
+  } catch (error) {
+    if (error instanceof WireError) throw error;
+    return fail('malformed');
+  }
+}
 
 // Factories consume generated private metadata. They do not validate arbitrary
 // external schemas or clone/protect objects supplied by a custom trusted caller.
@@ -513,14 +529,7 @@ export function createPayloadCodec(metadata: unknown, registry: unknown = {}, ch
     decode(bytes: Uint8Array): unknown {
       if (!isTypedArray(bytes, Uint8Array)) return fail('value');
       if (bytes.length > meta.bytes) return fail('limit');
-      try {
-        const input = new Reader(bytes);
-        const budget = new Budget(meta.nodes, meta.depth);
-        const value = read(schema, input, budget, 1, types,checks);
-        if (input.offset !== bytes.length) return fail('malformed');
-        if (budget.incompatible !== 0) return fail('incompatible');
-        return value;
-      } catch (error) { return decodeError(error); }
+      return decodePayload(bytes, schema, types, checks, meta.nodes, meta.depth);
     }
   };
 }
@@ -543,15 +552,11 @@ export function createCodec(metadata: unknown, registry: unknown = {}, checks:Ch
     if (bytes.length > (direction ? meta.responseBytes : meta.requestBytes)) return fail('limit');
     if (bytes.length < headerBytes) return fail('malformed');
     if (bytes[0] !== 73 || bytes[1] !== 87 || bytes[10] !== direction) return fail('identity');
-    try {
-      const input = new Reader(bytes, headerBytes);
-      if (input.view.getBigUint64(2, true) !== id) return fail('identity');
-      const budget = new Budget(direction ? meta.responseNodes : meta.requestNodes, direction ? meta.responseDepth : meta.requestDepth);
-      const value = read(direction ? response : request, input, budget, 1, types,checks);
-      if (input.offset !== bytes.length) return fail('malformed');
-      if (budget.incompatible !== 0) return fail('incompatible');
-      return value;
-    } catch (error) { return decodeError(error); }
+    return decodePayload(
+      bytes, direction ? response : request, types, checks,
+      direction ? meta.responseNodes : meta.requestNodes,
+      direction ? meta.responseDepth : meta.requestDepth, id,
+    );
   }
   return { encodeRequest: (value: unknown) => encode(value, 0), decodeRequest: (bytes: Uint8Array) => decode(bytes, 0), encodeResponse: (value: unknown) => encode(value, 1), decodeResponse: (bytes: Uint8Array) => decode(bytes, 1) };
 }

@@ -3,7 +3,11 @@
 use crate::{
     Direction, Encoding, Error, LimitKind, Limits,
     decode::decode,
-    encode::{encode, encode_into, encode_to_slice, encoded_len},
+    encode::encoded_len,
+    evolution::{
+        Projected, encode_closed_core, encode_projected_into, encode_projected_to_slice,
+        projected_len,
+    },
 };
 use serde::{Serialize, Serializer};
 use std::{cell::Cell, collections::BTreeMap, vec, vec::Vec};
@@ -78,20 +82,33 @@ fn wide_variant_tags_and_bulk_bytes_delegate_without_extra_visits() {
     );
 }
 
-fn destinations<T: Serialize + ?Sized>(value: &T, expected: &[u8], encoding: Encoding) {
-    assert_eq!(encoded_len(value, encoding, limits()), Ok(expected.len()));
-    assert_eq!(encode(value, encoding, limits()).unwrap(), expected);
+pub(super) fn destinations<T: Serialize + ?Sized>(
+    value: &T,
+    core_bytes: &[u8],
+    encoding: Encoding,
+) {
+    let mut expected = core_bytes.to_vec();
+    expected.push(0); // Empty sparse extension block after the Serde core.
+    let project = || Projected::empty(value);
+    assert_eq!(
+        projected_len(&project(), encoding, limits()),
+        Ok(expected.len())
+    );
+    assert_eq!(
+        encode_closed_core(value, encoding, limits()).unwrap(),
+        expected
+    );
     let mut reused = Vec::with_capacity(128);
     reused.extend_from_slice(&[99; 16]);
     let pointer = reused.as_ptr();
     assert_eq!(
-        encode_into(value, encoding, limits(), &mut reused).unwrap(),
+        encode_projected_into(&mut reused, encoding, limits(), |_| Ok(project())).unwrap(),
         expected
     );
     assert_eq!(reused.as_ptr(), pointer);
     let mut storage = [0xa5; 128];
     assert_eq!(
-        encode_to_slice(value, encoding, limits(), &mut storage).unwrap(),
+        encode_projected_to_slice(&mut storage, encoding, limits(), |_| Ok(project())).unwrap(),
         expected
     );
     assert!(storage[expected.len()..].iter().all(|byte| *byte == 0xa5));
@@ -173,15 +190,6 @@ fn compound_and_frame_vectors_match_without_specialized_tag_writers() {
             direction: Direction::Response,
         },
     );
-    let encoding = Encoding::Frame {
-        method: 7,
-        direction: Direction::Request,
-    };
-    let bytes = encode(&(7_u8, Some(128_u16), vec![9_u8, 10]), encoding, limits()).unwrap();
-    assert_eq!(
-        decode::<(u8, Option<u16>, Vec<u8>)>(&bytes, encoding, limits()).unwrap(),
-        (7, Some(128), vec![9, 10])
-    );
 }
 
 #[test]
@@ -192,10 +200,7 @@ fn exact_encoding_allowances_include_four_visits_and_two_value_charges() {
         nodes: 4,
         depth: 3,
     };
-    assert_eq!(
-        encode(&128_u16, Encoding::Payload, exact).unwrap(),
-        [0x80, 1]
-    );
+    assert_eq!(encoded_len(&128_u16, Encoding::Payload, exact), Ok(2));
     for (insufficient, reason) in [
         Limits { bytes: 1, ..exact },
         Limits {
@@ -214,18 +219,10 @@ fn exact_encoding_allowances_include_four_visits_and_two_value_charges() {
         LimitKind::Depth,
         LimitKind::Allocation,
     ]) {
-        let mut reused = vec![42];
         assert_eq!(
-            encode_into(&128_u16, Encoding::Payload, insufficient, &mut reused),
+            encoded_len(&128_u16, Encoding::Payload, insufficient),
             Err(Error::Limit(reason))
         );
-        assert!(reused.is_empty());
-        let mut storage = [0xa5; 8];
-        assert_eq!(
-            encode_to_slice(&128_u16, Encoding::Payload, insufficient, &mut storage),
-            Err(Error::Limit(reason))
-        );
-        assert_eq!(storage, [0xa5; 8]);
     }
     let frame = Encoding::Frame {
         method: 0,
@@ -268,14 +265,72 @@ fn exact_encoding_allowances_include_four_visits_and_two_value_charges() {
 }
 
 #[test]
-fn short_slice_is_untouched_including_frame_header() {
+fn public_destinations_report_limits_and_clear_reusable_output() {
+    let generous = limits();
+    for (policy, reason) in [
+        (
+            Limits {
+                bytes: 1,
+                ..generous
+            },
+            LimitKind::Bytes,
+        ),
+        (
+            Limits {
+                allocation: 0,
+                ..generous
+            },
+            LimitKind::Allocation,
+        ),
+        (
+            Limits {
+                nodes: 0,
+                ..generous
+            },
+            LimitKind::Nodes,
+        ),
+        (
+            Limits {
+                depth: 0,
+                ..generous
+            },
+            LimitKind::Depth,
+        ),
+    ] {
+        let encoding = Encoding::Payload;
+        let value = 128u16;
+        let error = Error::Limit(reason);
+        assert_eq!(encode_closed_core(&value, encoding, policy), Err(error));
+        let mut reused = vec![42];
+        assert_eq!(
+            encode_projected_into(&mut reused, encoding, policy, |_| Ok(Projected::empty(
+                &value
+            ))),
+            Err(error)
+        );
+        assert!(reused.is_empty());
+        let mut storage = [0xa5; 8];
+        assert_eq!(
+            encode_projected_to_slice(&mut storage[..4], encoding, policy, |_| Ok(
+                Projected::empty(&value)
+            )),
+            Err(error)
+        );
+        assert_eq!(storage[4..], [0xa5; 4]);
+    }
+}
+
+#[test]
+fn framed_slice_with_no_payload_space_refuses_before_publishing_header() {
     let encoding = Encoding::Frame {
         method: 7,
         direction: Direction::Response,
     };
     let mut storage = [0xa5; 11];
     assert_eq!(
-        encode_to_slice(&7_u8, encoding, limits(), &mut storage),
+        encode_projected_to_slice(&mut storage, encoding, limits(), |_| Ok(Projected::empty(
+            7_u8
+        ))),
         Err(Error::Limit(LimitKind::Output))
     );
     assert_eq!(storage, [0xa5; 11]);
@@ -298,46 +353,36 @@ impl Serialize for Changes {
 }
 
 #[test]
-fn second_pass_growth_or_failure_clears_vec_and_cannot_overrun_slice() {
-    for fail in [false, true] {
+fn vec_rejects_a_changed_second_pass_and_slice_serializes_once() {
+    for (fail, shrink) in [(false, false), (true, false), (false, true)] {
         let value = Changes {
             pass: Cell::new(0),
             fail,
-            shrink: false,
+            shrink,
         };
-        let mut reused = Vec::with_capacity(128);
-        reused.push(42);
+        let mut reused = vec![42];
         assert_eq!(
-            encode_into(&value, Encoding::Payload, limits(), &mut reused),
+            encode_projected_into(&mut reused, Encoding::Payload, limits(), |_| Ok(
+                Projected::empty(&value)
+            )),
             Err(Error::Malformed)
         );
         assert_eq!(value.pass.get(), 2);
         assert!(reused.is_empty());
-        value.pass.set(0);
-        let mut storage = [0xa5; 128];
-        assert_eq!(
-            encode_to_slice(&value, Encoding::Payload, limits(), &mut storage),
-            Err(Error::Malformed)
-        );
-        assert!(storage[1..].iter().all(|byte| *byte == 0xa5));
-    }
-}
 
-#[test]
-fn shorter_second_pass_returns_only_written_bytes_as_in_reference() {
-    let value = Changes {
-        pass: Cell::new(0),
-        fail: false,
-        shrink: true,
-    };
-    assert_eq!(encode(&value, Encoding::Payload, limits()).unwrap(), [1]);
-    value.pass.set(0);
-    let mut storage = [0xa5; 3];
-    assert_eq!(
-        encode_to_slice(&value, Encoding::Payload, limits(), &mut storage).unwrap(),
-        [1]
-    );
-    assert_eq!(storage[1..], [0xa5; 2]);
+        value.pass.set(0);
+        let mut storage = [0xa5; 8];
+        let expected: &[u8] = if shrink { &[128, 1, 0] } else { &[1, 0] };
+        assert_eq!(
+            encode_projected_to_slice(&mut storage, Encoding::Payload, limits(), |_| Ok(
+                Projected::empty(&value)
+            ))
+            .unwrap(),
+            expected
+        );
+        assert_eq!(value.pass.get(), 1);
+        assert!(storage[expected.len()..].iter().all(|byte| *byte == 0xa5));
+    }
 }
 
 #[test]
@@ -398,7 +443,8 @@ fn fixed_record_allowances_cover_maximum_width_fields() {
         accepted: true,
         revision: u64::MAX,
     };
-    let payload = encode(&value, Encoding::Payload, limits).unwrap();
-    assert_eq!(payload.len(), bytes);
+    assert_eq!(encoded_len(&value, Encoding::Payload, limits), Ok(bytes));
+    let payload = [1, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1];
+    destinations(&value, &payload, Encoding::Payload);
     assert_eq!(decode(&payload, Encoding::Payload, limits), Ok(value));
 }

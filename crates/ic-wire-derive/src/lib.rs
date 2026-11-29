@@ -28,7 +28,9 @@ pub fn derive_schema(input: TokenStream) -> TokenStream {
 /// Generate typed preparation, projection and schema for stable evolution IDs.
 ///
 /// On a named struct, every field has `#[wire(id = N)]` and the value is
-/// `Option<T>`. Use `#[wire(id = N, required)]` for a required `T`.
+/// `Option<T>`. Use `#[wire(id = N, required)]` to require the field ID.
+/// Its payload can be `Option<T>`, in which case a present `None` is valid
+/// and an absent ID is incompatible.
 /// An enum declares open cases using `#[wire(id = N)]` on each unit or newtype
 /// variant. The generated methods use Wire's admitted Postcard codec.
 ///
@@ -56,10 +58,12 @@ fn fields(
     owner: &syn::Path,
     context: &syn::Ident,
     allow_extensions: bool,
-    fixed: bool,
-) -> syn::Result<proc_macro2::TokenStream> {
+) -> syn::Result<(proc_macro2::TokenStream, bool)> {
     if matches!(fields, Fields::Unit) {
-        return Ok(quote!(#owner::typescript::__private::json!({"k":"unit"})));
+        return Ok((
+            quote!(#owner::typescript::__private::json!({"k":"unit"})),
+            true,
+        ));
     }
     let named = matches!(fields, Fields::Named(_));
     let mut entries = Vec::new();
@@ -68,17 +72,13 @@ fn fields(
         let (ordinary, carrier) = extension_attribute(&field.attrs)?;
         let (rename, adapter) = member_attributes(&ordinary, true, Some(owner))?;
         if carrier {
-            if fixed {
+            if !allow_extensions {
                 return Err(syn::Error::new_spanned(
                     field,
                     "wire(fixed) conflicts with wire(extensions)",
                 ));
             }
-            if !allow_extensions
-                || index + 1 != fields.len()
-                || rename.is_some()
-                || adapter.is_some()
-            {
+            if index + 1 != fields.len() || rename.is_some() || adapter.is_some() {
                 return Err(syn::Error::new_spanned(
                     field,
                     "wire(extensions) requires the final struct field with no adapter or rename",
@@ -100,8 +100,9 @@ fn fields(
             }
         }
     }
-    let fixed = fixed.then(|| quote!(,"fixed":true));
-    Ok(match (named, extension, entries.as_slice()) {
+    let is_fixed = extension.is_none();
+    let fixed = is_fixed.then(|| quote!(,"fixed":true));
+    let body = match (named, extension, entries.as_slice()) {
         (true, Some(ty), _) => quote!(#owner::typescript::__private::json!({
             "k":"extension-record","fields":[#(#entries),*],
             "extensions":<#ty as #owner::evolution::SchemaFields>::extension_fields(#context)?
@@ -119,7 +120,8 @@ fn fields(
         (false, None, _) => {
             quote!(#owner::typescript::__private::json!({"k":"tuple","items":[#(#entries),*]#fixed}))
         }
-    })
+    };
+    Ok((body, is_fixed))
 }
 
 fn extension_attribute(attrs: &[syn::Attribute]) -> syn::Result<(Vec<syn::Attribute>, bool)> {
@@ -148,24 +150,6 @@ fn extension_attribute(attrs: &[syn::Attribute]) -> syn::Result<(Vec<syn::Attrib
         }
     }
     Ok((ordinary, carrier))
-}
-
-fn has_extension_carrier(fields: &Fields) -> syn::Result<bool> {
-    use syn::{Meta, Token, punctuated::Punctuated};
-    for attribute in fields
-        .iter()
-        .flat_map(|field| &field.attrs)
-        .filter(|attribute| attribute.path().is_ident("wire"))
-    {
-        let entries = attribute.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)?;
-        if entries
-            .iter()
-            .any(|entry| entry.path().is_ident("extensions"))
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 fn type_options(input: &DeriveInput) -> syn::Result<syn::Path> {
@@ -199,19 +183,21 @@ fn type_options(input: &DeriveInput) -> syn::Result<syn::Path> {
     Ok(owner)
 }
 
-fn local_name(input: &DeriveInput, base: &str) -> syn::Ident {
+fn local_names(input: &DeriveInput) -> impl Fn(&str) -> syn::Ident {
     let source = input.to_token_stream().to_string();
-    let mut local = base.to_owned();
-    while source.contains(&local) {
-        local.push('_');
+    move |base| {
+        let mut local = base.to_owned();
+        while source.contains(&local) {
+            local.push('_');
+        }
+        format_ident!("{local}")
     }
-    format_ident!("{local}")
 }
 
 fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let owner = type_options(input)?;
     match &input.data {
-        Data::Struct(_) => evolve::expand_record(input, &owner, None),
+        Data::Struct(data) => evolve::expand_record(input, &data.fields, &owner),
         Data::Enum(_) => evolve::expand_enum(input, &owner),
         Data::Union(data) => Err(syn::Error::new_spanned(
             data.union_token,
@@ -222,13 +208,9 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 
 fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let owner = type_options(input)?;
-    let explicit_extensions = match &input.data {
-        Data::Struct(data) => has_extension_carrier(&data.fields)?,
-        _ => false,
-    };
-    let context = local_name(input, "__wire_context");
-    let body = match &input.data {
-        Data::Struct(data) => fields(&data.fields, &owner, &context, true, !explicit_extensions)?,
+    let context = local_names(input)("__wire_context");
+    let (body, fixed) = match &input.data {
+        Data::Struct(data) => fields(&data.fields, &owner, &context, true)?,
         Data::Enum(data) => {
             let mut variants = Vec::new();
             for (id, variant) in data.variants.iter().enumerate() {
@@ -245,14 +227,17 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
                         let bytes = unnamed_attributes(&unnamed.unnamed[0].attrs, &owner)?;
                         projection(&unnamed.unnamed[0].ty, bytes, &context)
                     } else {
-                        fields(&variant.fields, &owner, &context, false, true)?
+                        fields(&variant.fields, &owner, &context, false)?.0
                     }
                 } else {
-                    fields(&variant.fields, &owner, &context, false, true)?
+                    fields(&variant.fields, &owner, &context, false)?.0
                 };
                 variants.push(quote!({"name":#name,"id":#id,"value":#value}));
             }
-            quote!(#owner::typescript::__private::json!({"k":"enum","variants":[#(#variants),*]}))
+            (
+                quote!(#owner::typescript::__private::json!({"k":"enum","variants":[#(#variants),*]})),
+                true,
+            )
         }
         Data::Union(data) => {
             return Err(syn::Error::new_spanned(
@@ -262,7 +247,7 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         }
     };
     let name = &input.ident;
-    let fixed_marker = (!explicit_extensions).then(|| {
+    let fixed_marker = fixed.then(|| {
         let (implementation, parameters, bounds) = input.generics.split_for_impl();
         quote!(impl #implementation #owner::evolution::inline::Fixed for #name #parameters #bounds {})
     });

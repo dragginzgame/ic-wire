@@ -284,13 +284,11 @@ impl ValidatedRegistry {
                         id = *item
                     }
                     Node::Ref(root) => id = self.roots[*root],
-                    _ if !self.sparse_node(id) => {
-                        return Err(GenerationError::Schema);
-                    }
-                    _ => {
+                    Node::ExtensionRecord { .. } | Node::ExtensionTuple { .. } => {
                         terminals.push(id);
                         break;
                     }
+                    _ => return Err(GenerationError::Schema),
                 }
             }
         }
@@ -305,24 +303,10 @@ impl ValidatedRegistry {
         self.validate_projection_layouts(self.message_root_nodes(&indices)?)
     }
 
-    fn sparse_node(&self, id: usize) -> bool {
-        matches!(
-            self.nodes[id],
-            Node::ExtensionRecord { .. } | Node::ExtensionTuple { .. }
-        )
-    }
-
     fn validate_message_roots(&self, roots: &[usize]) -> Result<(), GenerationError> {
-        let roots = self
-            .message_root_nodes(roots)?
-            .into_iter()
-            .filter(|id| {
-                self.annotations
-                    .get(id)
-                    .is_some_and(|annotation| annotation.projected)
-            })
-            .collect();
-        self.validate_projection_layouts(roots)
+        let mut terminals = self.message_root_nodes(roots)?;
+        terminals.retain(|id| self.annotations.get(id).is_some_and(|a| a.projected));
+        self.validate_projection_layouts(terminals)
     }
 
     fn validate_projection_layouts(&self, roots: Vec<usize>) -> Result<(), GenerationError> {
@@ -333,19 +317,24 @@ impl ValidatedRegistry {
         }
         use Layout::{FixedChild, Projected};
 
-        let mut pending = Vec::new();
-        for id in roots {
-            match &self.nodes[id] {
+        fn push_sparse_children(node: &Node, pending: &mut Vec<(usize, Layout)>) {
+            let extensions = match node {
                 Node::ExtensionRecord { fields, extensions } => {
                     pending.extend(fields.iter().map(|(_, child)| (*child, Projected)));
-                    pending.extend(extensions.iter().map(|entry| (entry.child, Projected)));
+                    extensions
                 }
                 Node::ExtensionTuple { items, extensions } => {
                     pending.extend(items.iter().map(|&item| (item, Projected)));
-                    pending.extend(extensions.iter().map(|entry| (entry.child, Projected)));
+                    extensions
                 }
-                _ => unreachable!("admitted evolving root"),
-            }
+                _ => unreachable!("expected sparse record or tuple"),
+            };
+            pending.extend(extensions.iter().map(|entry| (entry.child, Projected)));
+        }
+
+        let mut pending = Vec::new();
+        for id in roots {
+            push_sparse_children(&self.nodes[id], &mut pending);
         }
         if pending.is_empty() {
             return Ok(());
@@ -367,33 +356,29 @@ impl ValidatedRegistry {
             if layout == FixedChild && flags.is_some_and(|a| a.projected) {
                 return Err(GenerationError::Schema);
             }
-            let child_layout = FixedChild;
             match &self.nodes[id] {
                 Node::Record(fields) if fixed => {
-                    pending.extend(fields.iter().map(|(_, child)| (*child, child_layout)));
+                    pending.extend(fields.iter().map(|(_, child)| (*child, FixedChild)));
                 }
                 Node::Tuple(items) => {
-                    let child_layout = if fixed { child_layout } else { layout };
+                    let child_layout = if fixed { FixedChild } else { layout };
                     pending.extend(items.iter().map(|&item| (item, child_layout)));
                 }
-                Node::ExtensionRecord { fields, extensions } if projected => {
-                    pending.extend(fields.iter().map(|(_, child)| (*child, Projected)));
-                    pending.extend(extensions.iter().map(|entry| (entry.child, Projected)));
-                }
-                Node::ExtensionTuple { items, extensions } if projected => {
-                    pending.extend(items.iter().map(|&item| (item, Projected)));
-                    pending.extend(extensions.iter().map(|entry| (entry.child, Projected)));
+                node @ (Node::ExtensionRecord { .. } | Node::ExtensionTuple { .. })
+                    if projected =>
+                {
+                    push_sparse_children(node, &mut pending);
                 }
                 Node::List { item, .. } | Node::Array { item, .. } | Node::Option(item) => {
                     pending.push((*item, layout))
                 }
-                Node::Alias(item) => pending.push((*item, child_layout)),
+                Node::Alias(item) => pending.push((*item, FixedChild)),
                 Node::Ref(root) => pending.push((self.roots[*root], layout)),
                 Node::Result { ok, err } => {
                     pending.extend([(*ok, layout), (*err, layout)]);
                 }
                 Node::Enum(variants) => {
-                    let child_layout = if projected { Projected } else { child_layout };
+                    let child_layout = if projected { Projected } else { FixedChild };
                     pending.extend(variants.iter().map(|(_, _, child)| (*child, child_layout)));
                 }
                 Node::Record(_)

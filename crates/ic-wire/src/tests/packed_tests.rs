@@ -1,9 +1,9 @@
 //! Literal packed-field representation and admission contracts.
 
+use super::encode_tests::destinations;
 use crate::{
-    Bytes, BytesRef, Direction, Encoding, Error, LimitKind, Limits, List, Packed,
-    decode::decode,
-    encode::{encode, encode_into, encode_to_slice},
+    Bytes, BytesRef, Direction, Encoding, Error, LimitKind, Limits, List, Packed, decode::decode,
+    encode::encoded_len,
 };
 use serde::{Deserialize, Serialize};
 use std::{vec, vec::Vec};
@@ -26,14 +26,16 @@ fn one_bound_contract_covers_every_packed_word() {
                 Packed::<$ty, 1>::new(vec![$value; 2]),
                 Err(Error::Limit(LimitKind::Field))
             );
-            let bytes = encode(&one, Encoding::Payload, limits()).unwrap();
+            let bytes = postcard::to_allocvec(&one).unwrap();
+            destinations(&one, &bytes, Encoding::Payload);
             assert_eq!(usize::from(bytes[0]), size_of::<$ty>());
             assert_eq!(
                 decode::<Packed<$ty, 1>>(&bytes, Encoding::Payload, limits()).unwrap(),
                 one
             );
             let two = Packed::<$ty>::new(vec![$value; 2]).unwrap();
-            let bytes = encode(&two, Encoding::Payload, limits()).unwrap();
+            let bytes = postcard::to_allocvec(&two).unwrap();
+            destinations(&two, &bytes, Encoding::Payload);
             assert_eq!(
                 decode::<Packed<$ty, 1>>(&bytes, Encoding::Payload, limits()),
                 Err(Error::Malformed)
@@ -66,10 +68,7 @@ fn packed_vectors_are_byte_counted_and_little_endian() {
         (vec![i16::MIN, i16::MAX], vec![4, 0, 128, 255, 127]),
     ] {
         let packed = Packed::<i16, 2>::new(words.clone()).unwrap();
-        assert_eq!(
-            encode(&packed, Encoding::Payload, limits()).unwrap(),
-            literal
-        );
+        destinations(&packed, &literal, Encoding::Payload);
         assert_eq!(
             decode::<Packed<i16, 2>>(&literal, Encoding::Payload, limits())
                 .unwrap()
@@ -77,18 +76,11 @@ fn packed_vectors_are_byte_counted_and_little_endian() {
             words
         );
     }
-    assert_eq!(
-        encode(&vec![1_i16, -1], Encoding::Payload, limits()).unwrap(),
-        [2, 2, 1]
-    );
-    assert_eq!(
-        encode(
-            &List::<i16, 2>::new(vec![1, -1]).unwrap(),
-            Encoding::Payload,
-            limits()
-        )
-        .unwrap(),
-        [2, 2, 1]
+    destinations(&vec![1_i16, -1], &[2, 2, 1], Encoding::Payload);
+    destinations(
+        &List::<i16, 2>::new(vec![1, -1]).unwrap(),
+        &[2, 2, 1],
+        Encoding::Payload,
     );
 }
 
@@ -136,11 +128,11 @@ fn packed_admission_counts_one_bulk_span_not_word_visits() {
         depth: 3,
     };
     assert_eq!(
-        encode(&packed, Encoding::Payload, encode_limits).unwrap(),
-        [4, 1, 0, 255, 255]
+        encoded_len(&packed, Encoding::Payload, encode_limits),
+        Ok(5)
     );
     assert_eq!(
-        encode(
+        encoded_len(
             &packed,
             Encoding::Payload,
             Limits {
@@ -229,10 +221,7 @@ fn representative_empty_small_and_large_value_controls() {
             packed: Packed::new(words.clone()).unwrap(),
             ordinary: List::new(words).unwrap(),
         };
-        assert_eq!(
-            encode(&record, Encoding::Payload, limits()).unwrap(),
-            literal
-        );
+        destinations(&record, &literal, Encoding::Payload);
         assert_eq!(
             decode::<Record>(&literal, Encoding::Payload, limits()).unwrap(),
             record
@@ -277,17 +266,7 @@ fn representative_record_matches_literal_payload_and_frames() {
         };
         let prefix = expected.len();
         expected.extend_from_slice(&payload);
-        assert_eq!(encode(&record, encoding, limits()).unwrap(), expected);
-        let mut reused = vec![255];
-        assert_eq!(
-            encode_into(&record, encoding, limits(), &mut reused).unwrap(),
-            expected
-        );
-        let mut storage = [255; 128];
-        assert_eq!(
-            encode_to_slice(&record, encoding, limits(), &mut storage).unwrap(),
-            expected
-        );
+        destinations(&record, &expected, encoding);
         assert_eq!(
             decode::<Record>(&expected, encoding, limits()).unwrap(),
             record

@@ -44,46 +44,71 @@ struct FieldOptions {
 
 pub(crate) fn expand(
     input: &DeriveInput,
+    fields: &Fields,
     owner: &Path,
-    prepare: Option<&Ident>,
 ) -> syn::Result<TokenStream> {
-    let layout = layout(input)?;
-    let codec = codec(input, owner, &layout, prepare);
-    let schema = schema(input, owner, &layout);
-    Ok(quote! {
-        #codec
-        #owner::__wire_evolution_schema! { #schema }
-    })
+    let layout = layout(fields, |ty, _| ty)?;
+    Ok(implementation(input, owner, &layout, None))
 }
 
-pub(super) fn variant(
+fn implementation(
     input: &DeriveInput,
     owner: &Path,
-    prepare: &Ident,
-) -> syn::Result<TokenStream> {
-    let implementation = expand(input, owner, Some(prepare))?;
-    let mut declaration = input.clone();
-    if let Data::Struct(data) = &mut declaration.data {
-        for field in &mut data.fields {
-            field.attrs.clear();
-        }
+    layout: &Layout<'_>,
+    prepare: Option<&Ident>,
+) -> TokenStream {
+    let codec = codec(input, owner, layout, prepare);
+    let schema = schema(input, owner, layout);
+    quote! {
+        #codec
+        #owner::__wire_evolution_schema! { #schema }
     }
-    Ok(quote!(#declaration #implementation))
 }
 
-fn layout(input: &DeriveInput) -> syn::Result<Layout<'_>> {
-    let Data::Struct(record) = &input.data else {
-        return Err(syn::Error::new_spanned(
-            input,
-            "inline evolution requires a struct",
-        ));
+pub(super) fn variant<'a>(
+    original: &'a Fields,
+    helper: &Ident,
+    owner: &Path,
+    prepare: &Ident,
+) -> syn::Result<(TokenStream, Vec<&'a Type>)> {
+    let parameters: Vec<_> = (0..original.len()).map(|i| format_ident!("P{i}")).collect();
+    let types: Vec<Type> = parameters.iter().map(|p| syn::parse_quote!(#p)).collect();
+    let mut fields = original.clone();
+    let mut arguments = Vec::new();
+    let mut helper_fields = fields.iter_mut().zip(&types);
+    // Validate in declaration order, before extensions are sorted by wire ID.
+    let layout = layout(original, |ty, optional| {
+        arguments.push(ty);
+        let (field, parameter) = helper_fields
+            .next()
+            .expect("one helper field per original field");
+        field.attrs.clear();
+        field.ty = if optional {
+            syn::parse_quote!(::core::option::Option<#parameter>)
+        } else {
+            parameter.clone()
+        };
+        parameter
+    })?;
+    let decl = quote!(#helper <#(#parameters),*>);
+    let input: DeriveInput = match fields {
+        Fields::Named(_) => syn::parse2(quote!(struct #decl #fields))?,
+        _ => syn::parse2(quote!(struct #decl #fields;))?,
     };
-    let tuple = matches!(record.fields, Fields::Unnamed(_));
+    let generated = implementation(&input, owner, &layout, Some(prepare));
+    Ok((quote!(#input #generated), arguments))
+}
+
+fn layout<'source, 'slot>(
+    fields: &'source Fields,
+    mut slot_type: impl FnMut(&'source Type, bool) -> &'slot Type,
+) -> syn::Result<Layout<'slot>> {
+    let tuple = matches!(fields, Fields::Unnamed(_));
     let mut core = Vec::new();
     let mut extensions = Vec::new();
     let mut names = BTreeSet::new();
     let mut ids = BTreeSet::new();
-    for (position, field) in record.fields.iter().enumerate() {
+    for (position, field) in fields.iter().enumerate() {
         let FieldOptions {
             id,
             rename,
@@ -135,7 +160,11 @@ fn layout(input: &DeriveInput) -> syn::Result<Layout<'_>> {
             };
             extensions.push(Addition {
                 id,
-                slot: Slot { member, name, ty },
+                slot: Slot {
+                    member,
+                    name,
+                    ty: slot_type(ty, !required),
+                },
                 required,
             });
         } else {
@@ -154,7 +183,7 @@ fn layout(input: &DeriveInput) -> syn::Result<Layout<'_>> {
             core.push(Slot {
                 member,
                 name,
-                ty: &field.ty,
+                ty: slot_type(&field.ty, false),
             });
         }
     }
@@ -163,15 +192,6 @@ fn layout(input: &DeriveInput) -> syn::Result<Layout<'_>> {
         tuple,
         core,
         extensions,
-    })
-}
-
-pub(super) fn optional_extension(field: &Field) -> syn::Result<Option<&Type>> {
-    let options = field_attributes(field)?;
-    Ok(if options.id.is_some() && !options.required {
-        super::optional_content(&field.ty)
-    } else {
-        None
     })
 }
 
@@ -228,7 +248,7 @@ fn field_attributes(field: &Field) -> syn::Result<FieldOptions> {
 
 fn schema(input: &DeriveInput, owner: &Path, layout: &Layout<'_>) -> TokenStream {
     let name = &input.ident;
-    let context = crate::local_name(input, "__wire_context");
+    let context = crate::local_names(input)("__wire_context");
     let (kind, entries) = if layout.tuple {
         ("extension-tuple", "items")
     } else {
@@ -287,12 +307,12 @@ struct Proxies {
 }
 
 impl Proxies {
-    fn new(input: &DeriveInput, owner: &Path, core_count: usize) -> Self {
-        let type_prefix = crate::local_name(input, "__WireCore");
+    fn new(local: &impl Fn(&str) -> Ident, owner: &Path, core_count: usize) -> Self {
+        let type_prefix = local("__WireCore");
         Self {
-            encoder: crate::local_name(input, "__WireRecordWriter"),
-            decoder: crate::local_name(input, "__WireRecordReader"),
-            visitor: crate::local_name(input, "__WireRecordVisitor"),
+            encoder: local("__WireRecordWriter"),
+            decoder: local("__WireRecordReader"),
+            visitor: local("__WireRecordVisitor"),
             serde: quote!(#owner::evolution::__serde),
             slots: (0..core_count)
                 .map(|position| format_ident!("{type_prefix}{position}"))
@@ -378,7 +398,7 @@ fn codec(
     parts_method: Option<&Ident>,
 ) -> TokenStream {
     let name = &input.ident;
-    let local = |base| crate::local_name(input, base);
+    let local = crate::local_names(input);
     let de = Lifetime::new(&format!("'{}", local("__wire_read")), Span::call_site());
     let stage = Lifetime::new(&format!("'{}", local("__wire_stage")), Span::call_site());
     let inline = quote!(#owner::evolution::inline);
@@ -408,7 +428,7 @@ fn codec(
     let (implementation, _, bounds) = generics.split_for_impl();
     let (_, parameters, _) = input.generics.split_for_impl();
 
-    let proxies = Proxies::new(input, owner, layout.core.len());
+    let proxies = Proxies::new(&local, owner, layout.core.len());
     let Proxies {
         encoder,
         decoder,
@@ -469,6 +489,9 @@ fn codec(
         encoded_dto,
     );
     let part = |member: &Member| {
+        if parts_method.is_none() {
+            return quote!(&self.#member);
+        }
         let field = format_ident!(
             "__wire_arg_{}",
             match member {
@@ -476,11 +499,7 @@ fn codec(
                 Member::Unnamed(index) => index.index.to_string(),
             }
         );
-        if parts_method.is_some() {
-            quote!(#field)
-        } else {
-            quote!(&self.#member)
-        }
+        quote!(#field)
     };
     let prepare_core = layout.core.iter().zip(&core_values).map(|(slot, binding)| {
         let Slot { member, ty, .. } = slot;
@@ -588,27 +607,13 @@ fn codec(
         let Data::Struct(data) = &input.data else {
             unreachable!()
         };
-        let members: Vec<_> = data
-            .fields
-            .iter()
-            .enumerate()
-            .map(|(i, f)| {
-                f.ident
-                    .clone()
-                    .map(Member::Named)
-                    .unwrap_or_else(|| Member::Unnamed(Index::from(i)))
-            })
-            .collect();
+        let members: Vec<_> = data.fields.members().collect();
         let args = members.iter().map(part);
         let types = data.fields.iter().map(|f| &f.ty);
         let (inherent, _, original_bounds) = input.generics.split_for_impl();
         let field_types = data.fields.iter().map(|f| &f.ty);
         // Bounds on the actual projection are supplied on the generated helper's type parameters.
-        let slot_types = layout
-            .core
-            .iter()
-            .chain(layout.extensions.iter().map(|a| &a.slot))
-            .map(|slot| slot.ty);
+        let slot_types = layout.slots().map(|slot| slot.ty);
         parts_impl = quote! {
             impl #inherent #name #parameters #original_bounds {
                 fn #method<#de, #stage>(#context: &#owner::evolution::WriteContext<'_>, #scratch: &#stage mut [u8], #(#args: &#stage #types),*)
@@ -698,7 +703,16 @@ pub(super) fn views(
     decoded_type: TokenStream,
     encoded_dto: TokenStream,
 ) -> Views {
-    let local = |base| crate::local_name(input, base);
+    if matches!(input.vis, syn::Visibility::Inherited) {
+        return Views {
+            declarations: TokenStream::new(),
+            encoded: encoded_type,
+            decoded: decoded_type,
+            wrap: encoded_dto,
+            unwrap: TokenStream::new(),
+        };
+    }
+    let local = crate::local_names(input);
     let de = Lifetime::new(&format!("'{}", local("__wire_read")), Span::call_site());
     let stage = Lifetime::new(&format!("'{}", local("__wire_stage")), Span::call_site());
     let dto = local("__wire_dto");
@@ -706,81 +720,61 @@ pub(super) fn views(
     let name = &input.ident;
     let (implementation, _, bounds) = generics.split_for_impl();
     let (_, parameters, _) = input.generics.split_for_impl();
-    let (declarations, encoded, decoded, wrap, unwrap) = if matches!(
-        input.vis,
-        syn::Visibility::Inherited
-    ) {
-        (
-            TokenStream::new(),
-            encoded_type,
-            decoded_type,
-            encoded_dto,
-            TokenStream::new(),
-        )
-    } else {
-        let encoded_view = local("__WireEncodedView");
-        let decoded_view = local("__WireDecodedView");
-        let serializer = local("__WireSerializer");
-        let deserializer = local("__WireDeserializer");
-        let serializer_input = local("__wire_serializer_input");
-        let deserializer_input = local("__wire_deserializer_input");
-        let serde = quote!(#owner::evolution::__serde);
-        let (_, decoded_parameters, _) = generics.split_for_impl();
-        let mut encoded_generics = generics.clone();
-        encoded_generics
-            .params
-            .insert(0, GenericParam::Lifetime(LifetimeParam::new(stage.clone())));
-        encoded_generics
-            .make_where_clause()
-            .predicates
-            .push(syn::parse_quote!(#name #parameters: #stage));
-        let (encoded_impl, encoded_parameters, encoded_bounds) = encoded_generics.split_for_impl();
-        let public_views = quote! {
-            #[repr(transparent)]
-            pub struct #encoded_view #encoded_impl (
-                #encoded_type,
-                ::core::marker::PhantomData<(&#stage #name #parameters, &#de ())>,
-            ) #encoded_bounds;
+    let encoded_view = local("__WireEncodedView");
+    let decoded_view = local("__WireDecodedView");
+    let serializer = local("__WireSerializer");
+    let deserializer = local("__WireDeserializer");
+    let serializer_input = local("__wire_serializer_input");
+    let deserializer_input = local("__wire_deserializer_input");
+    let serde = quote!(#owner::evolution::__serde);
+    let (_, decoded_parameters, _) = generics.split_for_impl();
+    let mut encoded_generics = generics.clone();
+    encoded_generics
+        .params
+        .insert(0, GenericParam::Lifetime(LifetimeParam::new(stage.clone())));
+    encoded_generics
+        .make_where_clause()
+        .predicates
+        .push(syn::parse_quote!(#name #parameters: #stage));
+    let (encoded_impl, encoded_parameters, encoded_bounds) = encoded_generics.split_for_impl();
+    let public_views = quote! {
+        #[repr(transparent)]
+        pub struct #encoded_view #encoded_impl (
+            #encoded_type,
+            ::core::marker::PhantomData<(&#stage #name #parameters, &#de ())>,
+        ) #encoded_bounds;
 
-            impl #encoded_impl #serde::Serialize for #encoded_view #encoded_parameters #encoded_bounds {
-                #[inline]
-                fn serialize<#serializer: #serde::Serializer>(
-                    &self,
-                    #serializer_input: #serializer,
-                ) -> ::core::result::Result<#serializer::Ok, #serializer::Error> {
-                    #serde::Serialize::serialize(&self.0, #serializer_input)
-                }
+        impl #encoded_impl #serde::Serialize for #encoded_view #encoded_parameters #encoded_bounds {
+            #[inline]
+            fn serialize<#serializer: #serde::Serializer>(
+                &self,
+                #serializer_input: #serializer,
+            ) -> ::core::result::Result<#serializer::Ok, #serializer::Error> {
+                #serde::Serialize::serialize(&self.0, #serializer_input)
             }
+        }
 
-            #[repr(transparent)]
-            pub struct #decoded_view #implementation (
-                #decoded_type,
-                ::core::marker::PhantomData<fn() -> (#name #parameters, &#de ())>,
-            ) #bounds;
+        #[repr(transparent)]
+        pub struct #decoded_view #implementation (
+            #decoded_type,
+            ::core::marker::PhantomData<fn() -> (#name #parameters, &#de ())>,
+        ) #bounds;
 
-            impl #implementation #serde::Deserialize<#de> for #decoded_view #decoded_parameters #bounds {
-                #[inline]
-                fn deserialize<#deserializer: #serde::Deserializer<#de>>(
-                    #deserializer_input: #deserializer,
-                ) -> ::core::result::Result<Self, #deserializer::Error> {
-                    <#decoded_type as #serde::Deserialize<#de>>::deserialize(#deserializer_input)
-                        .map(|#value| Self(#value, ::core::marker::PhantomData))
-                }
+        impl #implementation #serde::Deserialize<#de> for #decoded_view #decoded_parameters #bounds {
+            #[inline]
+            fn deserialize<#deserializer: #serde::Deserializer<#de>>(
+                #deserializer_input: #deserializer,
+            ) -> ::core::result::Result<Self, #deserializer::Error> {
+                <#decoded_type as #serde::Deserialize<#de>>::deserialize(#deserializer_input)
+                    .map(|#value| Self(#value, ::core::marker::PhantomData))
             }
-        };
-        (
-            public_views,
-            quote!(#encoded_view #encoded_parameters),
-            quote!(#decoded_view #decoded_parameters),
-            quote!(#encoded_view(#encoded_dto, ::core::marker::PhantomData)),
-            quote!(let #dto = #dto.0;),
-        )
+        }
     };
     Views {
-        declarations,
-        encoded,
-        decoded,
-        wrap,
-        unwrap,
+        declarations: public_views,
+        encoded: quote!(#encoded_view #encoded_parameters),
+        decoded: quote!(#decoded_view #decoded_parameters),
+        wrap: quote!(#encoded_view(#encoded_dto, ::core::marker::PhantomData)),
+        unwrap: quote!(let #dto = #dto.0;),
     }
 }

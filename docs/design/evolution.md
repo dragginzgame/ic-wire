@@ -177,8 +177,13 @@ fn example(limits: Limits) -> Result<(), Error> {
 
 The two declarations are the source for typed field/case dispatch, ordering, and
 generated schema IDs. The outer DTO carries explicitly typed slots. Keep the
-extension slot last. Use `#[wire(id = N, required)]` with a non-optional
-Rust field when every writer must supply it. A new required request field
+extension slot last. In an explicit `Evolve` declaration, `#[wire(id = N, required)]`
+requires the field ID to be present. Its payload can itself be `Option<T>`.
+An absent ID returns `Error::Incompatible`, a present `None` writes the
+Postcard option tag `0`, and a present `Some(value)` writes tag `1` and the
+value. With `#[wire(id = N)]` alone, `None` omits the field. Inline
+`#[derive(Wire)]` records and named enum variants require a non-optional
+field type for `required`. A new required request field
 breaks callers built against an earlier schema. An optional unit field preserves
 the distinction between absence and a present zero-byte body.
 

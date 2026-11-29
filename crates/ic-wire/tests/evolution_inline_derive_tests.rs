@@ -236,3 +236,26 @@ fn codec_only_wire_accepts_fixed_struct_and_closed_enum_leaves() {
         Ok(value)
     );
 }
+
+#[test]
+fn closed_variant_keeps_field_types_when_sorting_extension_ids() {
+    #[derive(Debug, PartialEq, Wire)]
+    enum Event {
+        Update {
+            #[wire(id = 7)]
+            note: Option<u16>,
+            sequence: u8,
+            #[wire(id = 2, required)]
+            active: bool,
+        },
+    }
+
+    let value = ic_wire::Message(Event::Update {
+        note: Some(128),
+        sequence: 42,
+        active: true,
+    });
+    let bytes = encode(&value, Encoding::Payload, LIMITS).unwrap();
+    assert_eq!(bytes, [0, 42, 7, 2, 1, 1, 7, 2, 128, 1, 0]);
+    assert_eq!(decode(&bytes, Encoding::Payload, LIMITS), Ok(value));
+}

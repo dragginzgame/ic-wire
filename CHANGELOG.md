@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.34.1] - 2026-11-29
+
+### 🔧 Changed
+
+- Reduce derive-time work by reusing the declaration text for generated names
+  and reading enum field layouts and schema extension carriers once.
+- Share sparse-field traversal in schema validation and payload decoding in
+  the TypeScript runtime for both bare payloads and frames.
+- Document how explicit `Evolve` envelopes distinguish an absent required ID
+  from a present `Option::None`.
+
+### 🧪 Testing
+
+- Exercise owned, reusable-buffer and slice encoding through the public APIs
+  and remove the parallel test encoders.
+
 ## [0.34.0] - 2026-11-28
 
 ### ⚠️ Breaking

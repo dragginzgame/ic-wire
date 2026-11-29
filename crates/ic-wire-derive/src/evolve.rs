@@ -189,7 +189,7 @@ fn optional_content(ty: &Type) -> Option<&Type> {
 
 fn schema(input: &DeriveInput, owner: &Path, members: &[Member], is_open: bool) -> TokenStream {
     let name = &input.ident;
-    let context = super::local_name(input, "__wire_context");
+    let context = super::local_names(input)("__wire_context");
     let mut generics = input.generics.clone();
     for ty in generics.type_params_mut() {
         ty.bounds.push(syn::parse_quote!(#owner::typescript::Wire));
@@ -234,8 +234,7 @@ struct CodecLocals {
 }
 
 impl CodecLocals {
-    fn new(input: &DeriveInput) -> Self {
-        let local = |base| super::local_name(input, base);
+    fn new(local: &impl Fn(&str) -> Ident) -> Self {
         let lifetime = |base| Lifetime::new(&format!("'{}", local(base)), Span::call_site());
         Self {
             context: local("__wire_context"),
@@ -270,7 +269,8 @@ fn extension_codec(input: &DeriveInput, owner: &Path, members: &[Member]) -> Tok
     let name = &input.ident;
     let vis = &input.vis;
     let (implementation, parameters, bounds) = input.generics.split_for_impl();
-    let locals = CodecLocals::new(input);
+    let local = super::local_names(input);
+    let locals = CodecLocals::new(&local);
     let (write, read) = locals.bounds(owner, members);
     let CodecLocals {
         context,
@@ -281,10 +281,10 @@ fn extension_codec(input: &DeriveInput, owner: &Path, members: &[Member]) -> Tok
         input: de,
         output: out,
     } = locals;
-    let decoder = super::local_name(input, "__wire_decode_extensions");
-    let member_prefix = super::local_name(input, "__wire_member");
-    let projectors = super::local_name(input, "__wire_projectors");
-    let projector_prefix = super::local_name(input, "__wire_project");
+    let decoder = local("__wire_decode_extensions");
+    let member_prefix = local("__wire_member");
+    let projectors = local("__wire_projectors");
+    let projector_prefix = local("__wire_project");
     let bindings: Vec<_> = (0..members.len())
         .map(|index| format_ident!("{member_prefix}_{index}"))
         .collect();
@@ -416,7 +416,8 @@ fn open_codec(input: &DeriveInput, owner: &Path, members: &[Member]) -> TokenStr
     let name = &input.ident;
     let vis = &input.vis;
     let (implementation, parameters, bounds) = input.generics.split_for_impl();
-    let locals = CodecLocals::new(input);
+    let local = super::local_names(input);
+    let locals = CodecLocals::new(&local);
     let (write, read) = locals.bounds(owner, members);
     let CodecLocals {
         context,
@@ -427,7 +428,7 @@ fn open_codec(input: &DeriveInput, owner: &Path, members: &[Member]) -> TokenStr
         input: de,
         output: out,
     } = locals;
-    let case_decoder = super::local_name(input, "__wire_decode_case");
+    let case_decoder = local("__wire_decode_case");
     let encode_cases = members.iter().map(|member| {
         let Member { key, id, unit_case, .. } = member;
         if *unit_case {
