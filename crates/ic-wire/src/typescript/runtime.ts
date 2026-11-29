@@ -4,7 +4,11 @@
 export const schemaFormat = 'ic-wire-sparse-v1';
 export class WireError extends Error {
   override name = 'WireError';
-  constructor(readonly code: 'limit' | 'malformed' | 'identity' | 'value' | 'incompatible') { super(`wire ${code}`); }
+  constructor(
+    readonly code: 'limit' | 'malformed' | 'identity' | 'value' | 'incompatible',
+    readonly reason?: 'short_header' | 'trailing_bytes',
+    message = `wire ${code}`,
+  ) { super(message); }
 }
 type Field = { name: string; value: Schema };
 type Variant = Field & { id: number };
@@ -505,7 +509,10 @@ function decodePayload(
     if (frameId !== undefined && input.view.getBigUint64(2, true) !== frameId) return fail('identity');
     const budget = new Budget(nodes, depth);
     const value = read(schema, input, budget, 1, types, checks);
-    if (input.offset !== bytes.length) return fail('malformed');
+    if (input.offset !== bytes.length) {
+      const extra = bytes.length - input.offset;
+      throw new WireError('malformed', 'trailing_bytes', `${extra} trailing byte${extra === 1 ? '' : 's'} after the decoded value.`);
+    }
     if (budget.incompatible !== 0) return fail('incompatible');
     return value;
   } catch (error) {
@@ -550,7 +557,10 @@ export function createCodec(metadata: unknown, registry: unknown = {}, checks:Ch
   function decode(bytes: Uint8Array, direction: 0 | 1): unknown {
     if (!isTypedArray(bytes, Uint8Array)) return fail('value');
     if (bytes.length > (direction ? meta.responseBytes : meta.requestBytes)) return fail('limit');
-    if (bytes.length < headerBytes) return fail('malformed');
+    if (bytes.length < headerBytes) {
+      const frame = direction === 0 ? 'Request' : 'Response';
+      throw new WireError('malformed', 'short_header', `${frame} frame is too short (expected at least ${headerBytes} bytes, received ${bytes.length}).`);
+    }
     if (bytes[0] !== 73 || bytes[1] !== 87 || bytes[10] !== direction) return fail('identity');
     return decodePayload(
       bytes, direction ? response : request, types, checks,

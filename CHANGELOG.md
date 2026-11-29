@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.34.2] - 2026-11-29
+
+### 🐛 Fixed
+
+- TypeScript decoders report `short_header` or `trailing_bytes` when the cause
+  is known, retaining the `malformed` error code. Short-header messages include
+  the expected frame direction and byte counts. [IC Wire #18 — Explain short response frames in TypeScript decoder errors](https://github.com/dragginzgame/ic-wire/issues/18).
+
+### 🛠️ Tooling
+
+- Adopt Toko Tooling 0.47.0 in both workspaces. Workflows that use ICP CLI
+  require version 1.9.0 or newer. Apple Silicon is the supported macOS host.
+
 ## [0.34.1] - 2026-11-29
 
 ### 🔧 Changed

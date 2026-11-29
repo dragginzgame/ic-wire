@@ -28,6 +28,23 @@ assert.deepEqual(adapter.observedMethods, [{ id: '7', request: schema, response:
 const frame = slotMethod(framedClient.roundtrip);
 const malformed = error => error instanceof WireError && error.code === 'malformed';
 const limited = error => error instanceof WireError && error.code === 'limit';
+for (const [direction, decode, wire] of [
+  ['Request', frame.decodeRequest, cases[0].request],
+  ['Response', frame.decodeResponse, cases[0].response],
+]) {
+  const bytes = Uint8Array.from(wire);
+  for (const length of [0, 10]) {
+    assert.throws(() => decode(bytes.subarray(0, length)), error =>
+      malformed(error) && error.reason === 'short_header' &&
+      error.message.includes(direction) && error.message.includes('11 bytes') &&
+      error.message.includes(`received ${length}`));
+  }
+  assert.throws(() => decode(bytes.subarray(0, 11)), error =>
+    malformed(error) && error.reason === undefined);
+  assert.throws(() => decode(Uint8Array.of(...bytes, 42)), error =>
+    malformed(error) && error.reason === 'trailing_bytes' &&
+    error.message.includes('1 trailing byte after'));
+}
 const outputs = [];
 for (const [caseIndex, item] of cases.entries()) {
   const value = Object.assign(Object.create(null), item.value, {

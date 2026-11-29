@@ -73,3 +73,10 @@ Manual Wire metadata does not add Rust Serde validation. Consumers own matching
 Rust domain constraints. Qualification covers bounds across integer widths and
 float kinds, reference/newtype callback ordering, missing/inherited checks,
 exception behavior, frame directions and budget failures.
+
+For TypeScript callers, `WireError.code` identifies the error category.
+A frame shorter than its 11-byte header has code `malformed` and reason
+`short_header`. Extra input after a complete top-level value has the same code
+and reason `trailing_bytes`. Other malformed inputs can omit the reason.
+Diagnostic messages include byte counts and, for short headers, the expected
+direction. Applications can branch on the code and optional reason.
