@@ -7,10 +7,8 @@ const integers = ['u8', 'u16', 'u32', 'u64'];
 const method = i => `scale_${i}`;
 const fieldId = (i, shape) => shape === 'layouts' ? 1 : i + 1;
 
-export function guest(count, shape, callerScratch, metered, explicitSparse) {
-  const source = template.replaceAll('#[wire(crate = "wire")]', explicitSparse ? '#[wire(crate = "wire", sparse)]' : '#[wire(crate = "wire")]')
-    .replace('/* COUNTER */', metered ? 'raw::msg_reply_data_append(&raw::instruction_counter().to_le_bytes());' : '')
-    .replace(' /* SCRATCH */', callerScratch ? ', &mut [0; 256]' : '');
+export function guest(count, shape, metered) {
+  const source = template.replace('/* COUNTER */', metered ? 'raw::msg_reply_data_append(&raw::instruction_counter().to_le_bytes());' : '');
   return source + Array.from({ length: count }, (_, i) => {
     const layout = shape === 'layouts' ? i : i % 16;
     const types = Array.from({ length: 5 }, (_, digit) => integers[(layout >> (2 * digit)) & 3]);

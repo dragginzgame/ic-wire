@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.34.3] - Unreleased
+
+### 🛠️ Tooling
+
+- Endpoint-scale comparisons now require both revisions to support the current
+  Wire guest API. [IC Wire #19](https://github.com/dragginzgame/ic-wire/issues/19)
+- Run managed PocketIC qualification with IC Testkit 0.111.0.
+
 ## [0.34.2] - 2026-11-29
 
 ### 🐛 Fixed

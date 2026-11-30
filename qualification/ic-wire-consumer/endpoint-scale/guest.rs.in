@@ -39,7 +39,7 @@ macro_rules! endpoint {
                     let r = METHOD.decode_request(input)?;
                     let reply = Reply { b: r.b.unwrap_or_default(), c: r.c, d: r.d, e: r.e, a: Some(r.a) };
                     let mut bytes = Vec::new();
-                    METHOD.encode_reply(&reply, &mut bytes /* SCRATCH */)?;
+                    METHOD.encode_reply(&reply, &mut bytes)?;
                     Ok(bytes)
                 });
             }

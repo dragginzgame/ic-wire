@@ -48,8 +48,8 @@ encoding and stop before reply delivery. Each frame is checked against the byte
 oracle. Request/reply sizes and instruction samples are recorded separately
 from the uninstrumented Wasm sizes.
 
-Each input uses its own locked qualification workspace. The runner adapts the
-reply call to the caller-scratch and managed-scratch Wire APIs. The report records
+Both revisions must support the current guest API. Each builds the same generated
+source against its own locked qualification workspace. The report records
 the source and lock hashes, compiler, Binaryen version, flags, and artifact hashes.
 A comparison across supplier or profile changes includes their effects too.
 Reports and Wasm files go in the printed `qualification/target/endpoint-scale/run-*`
