@@ -94,8 +94,7 @@ pub(crate) fn decode_value<'de, T: Deserialize<'de>, R>(
     limits: Limits,
     project: impl FnOnce(T, &ReadContext<'_>) -> Result<R, Error>,
 ) -> Result<R, Error> {
-    let (payload, limits) = reader::admit_input(input, encoding, limits)?;
-    let budget = Budget::new(limits);
+    let (payload, budget) = admit_frame(input, encoding, limits)?;
     let dto = reader::decode_payload(payload, &budget, 1);
     budget.check()?;
     let result = project(
@@ -107,6 +106,13 @@ pub(crate) fn decode_value<'de, T: Deserialize<'de>, R>(
     );
     budget.check()?;
     result
+}
+
+// Keep admission and budget setup shared across endpoint types in opt-z Wasm.
+#[inline(never)]
+fn admit_frame(input: &[u8], encoding: Encoding, limits: Limits) -> Result<(&[u8], Budget), Error> {
+    let (payload, limits) = reader::admit_input(input, encoding, limits)?;
+    Ok((payload, Budget::new(limits)))
 }
 
 /// Encode a closed Serde core with its empty sparse extension block.

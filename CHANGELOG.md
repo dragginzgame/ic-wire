@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.34.4] - 2026-12-01
+
+### 🔧 Changed
+
+- Share input admission and budget setup across endpoint decoders to reduce
+  Wasm size in canisters with many endpoints.
+
+### 🛠️ Tooling
+
+- Adopt Toko Tooling 0.47.1 in the product and qualification workspaces.
+
 ## [0.34.3] - 2026-12-01
 
 ### ✨ Added
