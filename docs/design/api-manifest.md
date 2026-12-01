@@ -1,6 +1,6 @@
 # Detecting public Wire API changes
 
-[IC Wire #3](https://github.com/dragginzgame/ic-wire/issues/3) investigates a development-time contract snapshot. The opt-in `api-manifest` Cargo feature provides `ValidatedRegistry::api_manifests`, which emits one JSON document per public endpoint. A normal Git diff is sufficient to flag drift and locate the affected method. Compatibility decisions still require the application's supported client contracts.
+The opt-in `api-manifest` Cargo feature provides `ValidatedRegistry::api_manifests`, which emits one JSON document per public endpoint. A normal Git diff is sufficient to flag drift and locate the affected method. Compatibility decisions still require the application's supported client contracts.
 
 ## Inputs and output
 
@@ -28,9 +28,9 @@ The [standalone upload consumer](../../qualification/ic-wire-consumer/README.md)
 3. Seed the checked-in baseline from the supported release or published client bindings and verify independent literal bytes. In each PR, export into a fresh directory and compare the entire directory, including added and removed files. Use an injective filename encoding for arbitrary endpoint names, or enforce safe single-component identifiers. Select the [shared CI comparison runner](https://github.com/dragginzgame/toko-tooling/blob/7a5236b0be7f037eb5cc44e806a21c9ada7cf2f6/docs/validation/source-helpers.md#api-baseline-comparison) as a tooling entrypoint. Pass the baseline directory and the application's generator command. The runner appends the fresh output directory as the final generator argument and fails on generation errors or differences.
 4. Review the method, direction and changed schema or limits. A reordered enum can silently invert meaning, and a smaller reply allowance can reject previously valid data. Exercise the old client against the candidate and test custom Serde or public/storage conversions against literal bytes. Accept intentional changes explicitly. Where old clients must continue to work, retain their contract through rollout.
 
-## Recommendation and qualification
+## Reviewing changes
 
-Start with the per-method Git diff. Defer a semantic diff engine until there are real changes reviewers cannot interpret. The consumer receives a map of endpoint names to JSON strings and owns safe filenames and atomic directory replacement. Test coverage against a real application's release artifact before promising automatic endpoint discovery.
+Use the per-method Git diff to locate contract changes and the [upgrade checker](evolution.md#check-upgrades-from-shipped-metadata) to check request and reply compatibility against supported baselines. The consumer chooses filenames and writes the generated directory.
 
 The private tests cover registration and descriptor order, unchanged output against the checked-in fixture, recursive references, added/removed methods, limits, field order and the nested tag reversal. They also check both authority encodings against independent literal bytes. Run from the repository root:
 
@@ -39,8 +39,8 @@ cargo test --manifest-path qualification/Cargo.toml --locked -p ic-wire-compatib
   --features typescript --test typescript manifest_cases
 ```
 
-## Implementation tracking
+## Related work
 
-[IC Wire #4](https://github.com/dragginzgame/ic-wire/issues/4) owns the exporter.
-[IC Tooling #16](https://github.com/dragginzgame/ic-tooling/issues/16) owns the protocol-independent artifact inventory, including method kind.
+[IC Wire #4](https://github.com/dragginzgame/ic-wire/issues/4) introduced the manifest exporter.
+[IC Tooling #16](https://github.com/dragginzgame/ic-tooling/issues/16) covers the protocol-independent inventory of exported methods and their kinds.
 [Toko-new #12](https://github.com/dragginzgame/toko-new/issues/12) integrated the release Wasm and manifest check for the user-hub pilot.

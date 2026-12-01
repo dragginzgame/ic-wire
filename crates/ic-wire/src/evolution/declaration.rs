@@ -217,8 +217,8 @@ pub use schema::{ExtensionLayout, OpenLayout, SchemaFields};
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __wire_evolution_schema {
-    ($schema:item) => {
-        $schema
+    ($($schema:item)*) => {
+        $($schema)*
     };
 }
 
@@ -227,5 +227,5 @@ macro_rules! __wire_evolution_schema {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __wire_evolution_schema {
-    ($schema:item) => {};
+    ($($schema:item)*) => {};
 }

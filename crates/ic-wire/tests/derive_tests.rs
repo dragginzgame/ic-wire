@@ -422,3 +422,91 @@ fn many_recursive_roots_keep_a_shared_finite_graph() {
     }
     assert!(large.declarations().unwrap().len() < 128 * 1024);
 }
+
+#[test]
+fn consumer_projects_foreign_fields_and_checks_foreign_declarations() {
+    use std::{net::Ipv6Addr, ops::Bound};
+    trait Field {
+        type Layout: Wire;
+    }
+    impl Field for Ipv6Addr {
+        type Layout = [u8; 16];
+    }
+    impl<T: Field> Field for Option<T> {
+        type Layout = Option<T::Layout>;
+    }
+    impl<T: Field> Field for Vec<T> {
+        type Layout = Vec<T::Layout>;
+    }
+
+    type Addresses = std::ops::Range<Ipv6Addr>;
+    #[derive(ic_wire::WireSchema, Serialize)]
+    #[wire_schema(project = "Field", source = "Addresses")]
+    struct RangeLayout {
+        start: [u8; 16],
+        end: [u8; 16],
+    }
+    type AddressBound = Bound<Ipv6Addr>;
+    #[derive(ic_wire::WireSchema, Serialize)]
+    #[wire_schema(project = "Field", source = "AddressBound")]
+    enum BoundLayout {
+        Unbounded,
+        Included([u8; 16]),
+        Excluded([u8; 16]),
+    }
+    #[derive(ic_wire::WireSchema, Serialize)]
+    #[wire_schema(project = "Field")]
+    struct Query<T> {
+        addresses: Vec<Option<T>>,
+        range: Addresses,
+        bound: AddressBound,
+    }
+    #[derive(ic_wire::WireSchema, Serialize)]
+    struct Expected {
+        addresses: Vec<Option<[u8; 16]>>,
+        range: RangeLayout,
+        bound: BoundLayout,
+    }
+    fn metadata<T: Wire>() -> String {
+        ValidatedRegistry::from_type::<T>("Query", SchemaLimits::default())
+            .unwrap()
+            .metadata_json()
+            .unwrap()
+    }
+    assert_eq!(metadata::<Query<Ipv6Addr>>(), metadata::<Expected>());
+    let addr = Ipv6Addr::LOCALHOST;
+    let bytes = addr.octets();
+    for (bound, expected_bound) in [
+        (Bound::Unbounded, BoundLayout::Unbounded),
+        (Bound::Included(addr), BoundLayout::Included(bytes)),
+        (Bound::Excluded(addr), BoundLayout::Excluded(bytes)),
+    ] {
+        let dto = Query {
+            addresses: vec![Some(addr)],
+            range: addr..addr,
+            bound,
+        };
+        let expected = Expected {
+            addresses: vec![Some(bytes)],
+            range: RangeLayout {
+                start: bytes,
+                end: bytes,
+            },
+            bound: expected_bound,
+        };
+        assert_eq!(
+            postcard::to_allocvec(&dto).unwrap(),
+            postcard::to_allocvec(&expected).unwrap()
+        );
+    }
+}
+
+#[cfg(not(feature = "api-manifest"))]
+#[test]
+fn fixed_marker_survives_disabled_consumer_inspection() {
+    #[derive(ic_wire::WireSchema)]
+    #[wire_schema(project = "absent::Field", feature = "api-manifest")]
+    struct Dto;
+    fn needs_fixed<T: ic_wire::evolution::inline::Fixed>() {}
+    needs_fixed::<Dto>();
+}

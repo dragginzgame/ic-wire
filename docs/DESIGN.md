@@ -1,9 +1,7 @@
 # Architecture and contracts
 
-This document describes the current implementation. It replaces the initial
-replacement proposal and its superseded execution sequence. Detailed contracts,
-source provenance and checkpoint evidence remain in the linked topic documents.
-Historical measurements qualify only their recorded inputs.
+Wire owns the wire format, resource limits and schema metadata. The linked
+contracts describe each component and its qualification evidence.
 
 ## Vocabulary
 
@@ -37,7 +35,7 @@ the private instruction driver. Product packages do not depend on qualification.
 | Native simulator lifetime | Published Testkit managed-server in private qualification |
 
 The codec is `no_std` with `alloc`, forbids unsafe Rust and remains SDK-independent.
-The derive runs on the build host when selected for either target. Its schema
+The derive runs on the build host for both native and Wasm builds. Its schema
 implementation, the registry and the optional Platform integration work on native
 and wasm32-unknown-unknown when their Cargo features are enabled.
 There is no endpoint or executor.
@@ -104,7 +102,9 @@ The private meter owns sticky refusal and checked accounting. Encode sizing,
 writing and decode have distinct visit sequences; their allowances are not
 interchangeable with browser budgets. The [admission ledger](design/admission.md)
 owns exact accounting and failure precedence, including frame transformations.
-Typed errors are `Limit(LimitKind)`, `Allocation`, `Malformed`, `Trailing` and `Identity`.
+The codec reports `Limit(LimitKind)`, `Allocation`, `Malformed`, `Trailing` and
+`Identity`. A well-formed value that cannot satisfy its required projection
+returns `Incompatible`.
 
 Preflight precedes codec output allocation. Field adapters admit their span and
 bounds at their own boundary; this does not promise whole-document validation

@@ -1,22 +1,9 @@
 # Package verification and release
 
-The repository's product manifests and changelog select **0.34.2** for
-`ic-wire` and `ic-wire-derive`. Qualification packages remain unpublished. Registry
-state establishes publication status; a changelog, historical approval or dry run
-does not authorize or prove a new upload.
-
-The 0.31.0 release updates Toko Tooling to 0.46.7. Platform Types 0.21.6 and
-the pending qualification updates to Platform Runtime 0.23.27, Testkit 0.110.5,
-Host Artifacts and FS 0.80.9, and Host Process 0.81.5 are deferred to the
-separate supplier update.
-
-The 0.30.2 qualification graph retains Platform Runtime 0.23.25. The newer
-0.23.26 selection is private qualification work and can be checked separately.
-
-The 0.30.0 release selects Platform Types 0.21.4 and Toko Tooling 0.46.3.
-The private qualification graph selects Testkit 0.110.4, Platform Runtime
-0.23.25, Host Artifacts and FS 0.80.8, and Host Process 0.81.4. The raw-service
-and instruction checks exercised this graph on PocketIC 16.1.0.
+Wire publishes `ic-wire` and `ic-wire-derive` together. The
+[workspace manifest](../Cargo.toml) records the package version, and the
+[changelog](../CHANGELOG.md) records pending and released changes. Qualification
+packages are private and use their own [lockfile](../qualification/Cargo.lock).
 
 ## Planning pre-1.0 releases
 
@@ -42,12 +29,8 @@ The bundled TypeScript runtime is included by `include_str!` and is available to
 archive consumers generating clients. No separate npm runtime is required.
 Rust 1.100.0 is the supported compiler floor.
 
-The [package guide](../crates/ic-wire/README.md) documents features, custody,
-limits and TypeScript delivery. The hard cut moves `native` entrypoints to
-root-level operations with `Encoding`, places optional derive under
-`ic_wire::typescript`, and replaces `PackedI16<N>` with `Packed<i16, N>`.
-Regenerate clients and runtime together; old runtimes do not enforce the current
-generic packed bounds. Wire supplies no storage migration or fallback reader.
+The [package guide](../crates/ic-wire/README.md) covers encoding, field layouts
+and TypeScript delivery. Ship generated clients with their matching runtime.
 
 ## Preparation checks
 
@@ -80,60 +63,6 @@ rewritten `.js` imports, then executes the local fixture in the selected browser
 Its headless invocation disables Chromium's sandbox for this controlled test;
 that is not an application deployment recommendation. It covers literal frames,
 BigInt, UTF-8, typed arrays, selected spans, ownership, limits and malformed input.
-
-## Recorded 0.24.4 preparation evidence
-
-The tooling upgrade changes the packaged development dependency and lock metadata;
-runtime source and normal dependency requirements remain unchanged. Fresh archive
-checks passed all-feature tests, standalone consumers, Platform Types integration,
-codec-only Wasm execution and all-feature Wasm forwarding. Generated clients
-passed Chromium 156.0.8078.4 under `target/package-check/run-z4kZ1u/`.
-Product all-feature Clippy and native driver Clippy/Rustdoc passed. The updated
-Testkit 0.110.0 / Host Process 0.81.0 graph passed both installed profiles, instance
-deletion and server cleanup under `qualification/target/ic-counter-p1DhNI/` before
-the package version bump. These local results do not establish macOS or hosted
-CI success.
-
-## Recorded 0.24.3 preparation evidence
-
-Fresh archive checks passed all-feature tests, Platform Types 0.21.2 consumers,
-codec-only Wasm execution and all-feature Wasm forwarding. Generated clients
-passed Chromium 156.0.8078.4. Evidence is under
-`target/package-check/run-1JG63E/`. Relevant unchanged codec, TypeScript and
-managed-server evidence from the adoption checks remains applicable; the native
-run at `qualification/target/ic-counter-jqQyV7/` records its own exact inputs.
-
-## Recorded 0.24.2 preparation evidence
-
-The 16 November 2026 release checks passed native codec, host/derive and private
-qualification tests, strict TypeScript exchange, Clippy, Rustdoc and portable
-Wasm execution. Extracted archives passed all-feature tests and Platform Types
-0.21.1 identity/Serde consumers. Generated clients passed Chromium 156.0.8078.4.
-The migrated Runtime 0.23.11 raw query passed PocketIC 16.1.0 at opt-z and opt-3,
-including nonempty-input rejection and subsequent independent literal frames.
-Local evidence is retained under `target/package-check/run-42yPsI/` and
-`qualification/target/ic-counter-EV9ey3/`. These passes do not establish macOS
-or hosted workflow success, performance improvements or consumer rollout.
-
-## Recorded 0.24.1 preparation evidence
-
-The 0.24.1 release preparation recorded passing native/host/derive/qualification tests,
-Clippy, strict TypeScript exchange, Rustdoc and Wasm checks. Extracted archives
-passed all-feature core tests, literal-frame/platform consumers and Wasm
-execution. Generated clients passed a Linux Chrome for Testing 156.0.8078.4 smoke
-check. The coordinated non-publishing Cargo dry run verified both packages.
-These are historical observations, not checks rerun by reading this document,
-macOS proof or a Safari/Firefox matrix.
-
-The earlier 0.23.8 offline workspace package verifier hit a temporary-registry
-`no hash listed` error. The explicit extracted-archive path remains useful for
-checking coordinated packages before registry publication. Online Cargo dry runs
-subsequently succeeded; ordinary dry runs may need registry access even with
-cached dependency sources.
-
-[Performance qualification](design/performance.md) describes the current-only
-measurement tools. Native allocation checks, Wasm size and IC counters are separate
-evidence; no universal speed improvement is claimed.
 
 ## Publication procedure
 

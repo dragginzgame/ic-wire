@@ -1,5 +1,6 @@
 //! Wire declarations using stock Serde for payload fields.
 mod evolve;
+mod schema_layout;
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +18,13 @@ pub fn derive_wire(input: TokenStream) -> TokenStream {
 }
 
 /// Describe a hand-authored Serde field or carrier for schema inspection.
-#[proc_macro_derive(WireSchema, attributes(serde, wire))]
+///
+/// For fixed DTOs, `#[wire_schema(project = "Field")]` describes ordinary
+/// fields through a consumer-owned trait with an associated `Layout` type.
+/// Add `source = "Stored"` on a concrete mirror to check its fields against
+/// the source. Add `feature = "inspection"` to gate schema items on a
+/// consumer feature while retaining the fixed marker.
+#[proc_macro_derive(WireSchema, attributes(serde, wire, wire_schema))]
 pub fn derive_schema(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     expand_schema(&input)
@@ -43,7 +50,10 @@ pub fn derive_evolve(input: TokenStream) -> TokenStream {
 
 fn reject_attributes(attrs: &[syn::Attribute]) -> syn::Result<()> {
     for attr in attrs {
-        if attr.path().is_ident("serde") || attr.path().is_ident("wire") {
+        if attr.path().is_ident("serde")
+            || attr.path().is_ident("wire")
+            || attr.path().is_ident("wire_schema")
+        {
             return Err(syn::Error::new_spanned(
                 attr,
                 "unsupported metadata attribute; supply an explicitly qualified manual projection",
@@ -58,6 +68,7 @@ fn fields(
     owner: &syn::Path,
     context: &syn::Ident,
     allow_extensions: bool,
+    project: Option<&syn::Path>,
 ) -> syn::Result<(proc_macro2::TokenStream, bool)> {
     if matches!(fields, Fields::Unit) {
         return Ok((
@@ -86,7 +97,7 @@ fn fields(
             }
             extension = Some(&field.ty);
         } else {
-            let value = projection(&field.ty, adapter, context);
+            let value = projection(&field.ty, adapter, context, project);
             if let Some(ident) = &field.ident {
                 let name = rename.unwrap_or_else(|| ident.unraw().to_string());
                 entries.push(quote!({"name":#name,"value":#value}));
@@ -208,9 +219,11 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 
 fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let owner = type_options(input)?;
+    let layout = schema_layout::Layout::parse(input)?;
+    let project = layout.field_projection();
     let context = local_names(input)("__wire_context");
     let (body, fixed) = match &input.data {
-        Data::Struct(data) => fields(&data.fields, &owner, &context, true)?,
+        Data::Struct(data) => fields(&data.fields, &owner, &context, true, project)?,
         Data::Enum(data) => {
             let mut variants = Vec::new();
             for (id, variant) in data.variants.iter().enumerate() {
@@ -225,12 +238,12 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
                 let value = if let Fields::Unnamed(unnamed) = &variant.fields {
                     if unnamed.unnamed.len() == 1 {
                         let bytes = unnamed_attributes(&unnamed.unnamed[0].attrs, &owner)?;
-                        projection(&unnamed.unnamed[0].ty, bytes, &context)
+                        projection(&unnamed.unnamed[0].ty, bytes, &context, project)
                     } else {
-                        fields(&variant.fields, &owner, &context, false)?.0
+                        fields(&variant.fields, &owner, &context, false, project)?.0
                     }
                 } else {
-                    fields(&variant.fields, &owner, &context, false)?.0
+                    fields(&variant.fields, &owner, &context, false, project)?.0
                 };
                 variants.push(quote!({"name":#name,"id":#id,"value":#value}));
             }
@@ -247,20 +260,35 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         }
     };
     let name = &input.ident;
+    if !fixed && layout.project.is_some() {
+        return Err(syn::Error::new_spanned(
+            name,
+            "project requires a fixed Serde layout",
+        ));
+    }
     let fixed_marker = fixed.then(|| {
         let (implementation, parameters, bounds) = input.generics.split_for_impl();
         quote!(impl #implementation #owner::evolution::inline::Fixed for #name #parameters #bounds {})
     });
     let mut generics = input.generics.clone();
     for parameter in generics.type_params_mut() {
-        parameter
-            .bounds
-            .push(syn::parse_quote!(#owner::typescript::Wire));
+        parameter.bounds.push(if let Some(project) = project {
+            syn::parse_quote!(#project)
+        } else {
+            syn::parse_quote!(#owner::typescript::Wire)
+        });
     }
+    let gate = layout
+        .feature
+        .as_ref()
+        .map(|feature| quote!(#[cfg(feature = #feature)]));
+    let mapping = layout.mapping(input, &generics, &owner)?;
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     Ok(quote! {
         #fixed_marker
+        #gate
         #owner::__wire_evolution_schema! {
+            #mapping
             impl #impl_generics #owner::typescript::Wire for #name #type_generics #where_clause {
                 fn schema(#context: &mut #owner::typescript::SchemaContext) -> ::core::result::Result<#owner::typescript::__private::Value, #owner::typescript::GenerationError> {
                     ::core::result::Result::Ok(#body)
@@ -280,10 +308,14 @@ fn projection(
     ty: &syn::Type,
     bytes: Option<Adapter>,
     context: &syn::Ident,
+    project: Option<&syn::Path>,
 ) -> proc_macro2::TokenStream {
     match bytes {
         Some(Adapter::Bytes) => quote!(#context.describe_bytes::<#ty>()?),
         Some(Adapter::Packed(kind)) => quote!(#context.describe_packed::<#ty,#kind>()?),
+        None if let Some(project) = project => {
+            quote!(#context.describe::<<#ty as #project>::Layout>()?)
+        }
         None => quote!(#context.describe::<#ty>()?),
     }
 }

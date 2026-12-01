@@ -3,12 +3,11 @@
 Evolvable messages over bounded Serde/Postcard for Internet Computer contracts, with
 optional schema collection, bulk-field lint and TypeScript client generation.
 The codec is `no_std` with `alloc`, Wasm-safe and independent of IC SDKs.
-Rust 1.100.0 or later is required. The examples use the pending evolution API.
-Adjust the path to the checked-out IC Wire crate in your workspace.
+Rust 1.100.0 or later is required.
 
 ```toml
 [dependencies]
-ic-wire = { path = "crates/ic-wire" }
+ic-wire = "0.34"
 ```
 
 ```rust
@@ -144,7 +143,7 @@ Enable `typescript` in the builds that generate client metadata:
 
 ```toml
 [dependencies]
-ic-wire = { path = "crates/ic-wire", features = ["typescript"] }
+ic-wire = { version = "0.34", features = ["typescript"] }
 ```
 
 Use the same declaration on native and Wasm:
@@ -260,14 +259,14 @@ recovery. Manifest checks compare old writes to new request readers and new
 writes to old reply readers, including required fields within nested records.
 [Declarations and projection](https://github.com/dragginzgame/ic-wire/blob/main/docs/design/evolution.md)
 
-## Cutover to evolvable messages
+## Upgrading from the pre-0.33 positional format
 
 Derive `Wire` on structs and tuple structs and remove previous layout markers.
 Use `Message<T>` for scalar, enum or result roots. The crate-root codec,
 typed methods and generated clients all use sparse messages. Closed enums
 preserve declaration-order tags and recursively project their payloads.
 Switch both peers together, regenerate clients, and migrate any stored
-positional Wire bytes before reading them with this release.
+positional Wire bytes before reading them as sparse messages.
 
 See the [repository](https://github.com/dragginzgame/ic-wire) for qualification,
 design and measured tradeoffs. Smaller Wasm in the sample workload does not imply

@@ -6,17 +6,16 @@ from its private typed nodes.
 The same module and serde_json dependency are enabled on native and Wasm.
 Codec-only builds omit both.
 
-The destination contract is one admission boundary and one immutable authority.
-Rendering does not read JSON or revalidate shapes. The initial caller is explicit
-metadata for the representative record, exercised by `tests/schema.rs`. Manual
-metadata remains a trusted claim about consumer Serde; validation cannot prove
-that arbitrary serialization code matches it.
+Rust-derived and imported schemas share the same validation step. Rendering
+uses the admitted graph. Consumers qualify manual descriptions against their
+Serde bytes.
 
 ## Admitted subset and compatibility
 
 Supported schema kinds are unit, bool, signed/unsigned integers, text, bytes,
 finite float, packed integer/opaque words, list, array, tuple, result,
-option, newtype, ref, record and enum. Field and variant order,
+option, newtype, ref, record and enum. Evolving schemas also support extension
+records, extension tuples, open variants and recovery scopes. Field and variant order,
 supplied names, numeric widths, bounds and enum IDs are retained. Imported names
 are not regenerated or renamed. TypeScript constraints are informational comments, not
 runtime enforcement. References render as names; shared graphs never expand into
@@ -25,8 +24,7 @@ root-to-leaf paths. Options preserve `null | { readonly some: T }`.
 Unknown keys and unsupported shapes reject explicitly. This subset does not admit
 every possible Serde projection. Scalar bounds and named custom
 runtime checks are supported. Method identities and payload policies are supplied
-through the separate generation APIs. It is an experimental
-API for a hard cut, without a legacy compatibility requirement.
+through the client generation APIs.
 
 The reviewed source is `crates/ic-wire/src/typescript/metadata/mod.rs` at
 source revision `2dc434b10bec2fca92345d940dbfedc05993e9d5`. Reuse is
@@ -53,7 +51,7 @@ or metadata artifact. Failure exposes no partial artifact. BTree maps/sets add l
 lookup cost; syntax validation and rendering visit each stored node once, without
 enumerating shared paths. Field-bound constraints stay at their individual uses.
 
-## Focused evidence and remaining gates
+## Schema qualification
 
 `make test-host` covers a literal representative declaration, escaped names,
 input mutation isolation, invalid metadata, duplicate fields/IDs, missing refs,
@@ -135,26 +133,25 @@ method count capped by the source-byte allowance before allocating them. All
 declarations, shared metadata and method wrappers count toward one output ceiling.
 Independent separately generated modules are not a global routing registry.
 
-## Strict Rust metadata projection (0.23.5)
+## Rust schema derives
 
-Use the included `Wire` derive on shared DTOs. On native and Wasm targets
-the schema trait is available under the same name.
-`ValidatedRegistry::from_type::<T>("Root", limits)` projects an inline root and
-feeds it through the existing JSON admission boundary. The derive is a producer
-of metadata, not another schema validator or serializer; the sealed graph remains
-rendering's sole authority. The representative payload client now uses this path,
-with its independently authored JSON retained as a qualification oracle.
+Use `#[derive(ic_wire::WireSchema)]` for a fixed Serde DTO and
+`#[derive(ic_wire::Wire)]` for a sparse message. With `typescript` enabled,
+both generate metadata through the `typescript::Wire` trait.
+`ValidatedRegistry::from_type::<T>("Root", limits)` validates an inline root.
+Use `SchemaRegistry` to collect named or recursive types.
 
-Supported derives are named/unit/newtype/tuple structs and ordinary enums
-with unit, single-value, tuple or named-field variants. Raw identifiers lose only the
+`WireSchema` supports named, unit, newtype and tuple structs, and enums
+with unit, newtype, tuple or named-field variants. Raw identifiers lose only the
 Rust `r#` syntax. The default crate path is `::ic_wire`; renamed dependencies use
-`#[wire(crate = "wire")]`. Type parameters gain a Wire bound; lifetimes,
+`#[wire(crate = "wire")]`. Lifetimes,
 const parameters, defaults and existing where clauses are preserved. Concrete
 instantiations project their own field widths and bounds, without TypeId or a
-`'static` requirement. The derive currently requires Wire for every type parameter,
-including parameters that a custom wrapper might otherwise leave unconstrained.
+`'static` requirement. By default, `WireSchema` requires `typescript::Wire` on each type parameter.
+With a [consumer field mapping](#projecting-fields-owned-by-another-crate),
+projected DTOs use the mapping trait as the bound.
 Field `#[serde(borrow)]` and explicit borrow-lifetime lists are accepted because
-they do not change bytes. Version 0.23.6 also accepts symmetric
+they do not change bytes. The derive also accepts symmetric
 `#[serde(rename = "name")]` on named fields and enum variants. Renames affect
 generated JavaScript keys/tags while preserving Postcard field order and numeric
 variant indices. Projected name collisions reject at the existing graph boundary.
@@ -184,11 +181,8 @@ heap cap. Nested types are inline: no new generated-name algorithm or type
 identity promise is introduced in this inline API.
 Use the named collector below for recursive/shared types.
 
-The macro is the `ic-wire-derive` product package, authored for this strict contract.
-Its selected syn/quote/proc-macro2 versions match the already locked suppliers.
-Default codec builds omit the Wire macro. With `derive` enabled, the macro runs
-on the build host and emits the same schema trait implementation for native and
-Wasm consumers. Both can construct a registry and render TypeScript in memory.
+The derive runs on the build host for all targets. The `typescript` feature
+enables registry construction and rendering on native and Wasm.
 
 `make test-derive` checks macro rejection and exact graph projections, construction
 limits, recursive refusal and sticky failure. `make test-typescript` compiles and
@@ -200,12 +194,12 @@ Generic qualification includes distinct u16/u64 instantiations, independent cons
 field limits, generic enum payloads, defaults/where clauses and a type parameter
 named Result to check generated-path hygiene. A borrowed generic record uses a
 non-static source lifetime and verifies decoded string/byte pointers into its
-input. The generated-client exchange now starts from `Record<u8, 3>` and retains
+input. The generated-client exchange starts from `Record<u8, 3>` and retains
 the same independent schema and byte oracles.
 
-## Named Rust collection (0.23.6)
+## Named Rust collection
 
-Version 0.23.7 scale controls register 1,024 public scalar aliases in opposite
+The scale tests register 1,024 public scalar aliases in opposite
 orders and require identical JSON/declarations with exactly one shared scalar
 definition. Graph admission succeeds at 2,050 named-plus-inline nodes and rejects
 2,049. A separate 1,024-root recursive fixture preserves every baseline shared
@@ -247,9 +241,7 @@ no exact heap cap or supplier-identical construction budget is claimed.
 Focused evidence includes recursive Chain/Shared schemas, generated framed exchange from
 actual derives, root-order stability, diagnostic-name and explicit-root collisions,
 unstable projections, failure poisoning, alias cycles and non-static borrowed
-roots. Full generation/allocation cost remains unmeasured. Unsupported Serde
-attributes intentionally reject; full legacy surface parity is not a hard-cut
-release requirement.
+roots. For measurements and workloads, see the [performance guide](performance.md).
 
 The [API manifest exporter](api-manifest.md) supports development-time drift detection using the admitted registry and method descriptors.
 
@@ -311,3 +303,48 @@ fixture. The baseline emitted 51 advisories. The configured run removed 25
 ULID and two rarity-tier advisories, retained all 24 cursor advisories, and
 produced the same 157 files byte for byte. The released Canic 0.264.0 CLI
 requires downstream integration to load an application policy.
+
+## Projecting fields owned by another crate
+
+Use ordinary `WireSchema` when the field types already implement
+`typescript::Wire`. On a fixed Serde DTO, `#[wire_schema(project = "Field")]`
+instead describes each ordinary field through `<FieldType as Field>::Layout`.
+The consumer owns the trait so Rust permits it to map foreign types. Put
+container mappings there once. Explicit supported Serde field adapters still
+describe the field through the adapter. The derive supplies the mapping
+`Layout = Self` for the DTO and the existing fixed Serde marker.
+
+```rust
+use ic_wire::{WireSchema, typescript::Wire};
+use std::net::Ipv6Addr;
+
+trait Field { type Layout: Wire; }
+impl Field for Ipv6Addr { type Layout = [u8; 16]; }
+impl<T: Field> Field for Option<T> { type Layout = Option<T::Layout>; }
+
+#[derive(serde::Serialize, WireSchema)]
+#[wire_schema(project = "Field")]
+struct Lookup { address: Option<Ipv6Addr> }
+
+type Addresses = std::ops::Range<Ipv6Addr>;
+
+#[derive(WireSchema)]
+#[wire_schema(project = "Field", source = "Addresses")]
+struct AddressRange { start: [u8; 16], end: [u8; 16] }
+```
+
+The second form maps the source to the local declaration. Its named fields
+must exhaust the accessible source fields and match their projected types.
+For enums it checks exhaustive unit and single-payload variants. Use a
+concrete source or type alias. Keep independent Serde byte fixtures for
+field order, variant indices and custom serializers. Rust's structural
+checks cannot establish those byte contracts.
+
+Toko can substitute its existing `EndpointField` for `Field`, including
+its ULID and container mappings. Use the first form for `EndpointSchema`
+DTOs and the second for `storage_layout` declarations. For DTOs that always need the
+fixed marker but only expose inspection under a consumer feature, use
+`#[wire_schema(project = "crate::wire::inspection::EndpointField", feature = "inspection")]`.
+This gates the mapping and schema implementation together, including when
+another dependency enables Wire's TypeScript feature. The fixed marker needs
+no separate implementation.

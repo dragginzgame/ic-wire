@@ -16,6 +16,39 @@ type Projection = fn(&mut SchemaContext) -> Result<Value, GenerationError>;
 ///
 /// This does not implement Serialize/Deserialize. Manual implementations must
 /// independently qualify that their projection agrees with their Serde code.
+///
+/// A checked `WireSchema` declaration must cover the source and use its
+/// consumer-assigned field layouts. Each of these declarations fails during
+/// compilation even if the application never registers the schema.
+///
+/// ```compile_fail,E0027
+/// use ic_wire::{WireSchema, typescript::Wire};
+/// trait Field { type Layout: Wire; }
+/// impl Field for u8 { type Layout = u8; }
+/// struct Stored { id: u8, revision: u8 }
+/// #[derive(WireSchema)]
+/// #[wire_schema(project = "Field", source = "Stored")]
+/// struct Layout { id: u8 }
+/// ```
+///
+/// ```compile_fail,E0004
+/// use ic_wire::{WireSchema, typescript::Wire};
+/// trait Field { type Layout: Wire; }
+/// enum Stored { Active, Archived }
+/// #[derive(WireSchema)]
+/// #[wire_schema(project = "Field", source = "Stored")]
+/// enum Layout { Active }
+/// ```
+///
+/// ```compile_fail,E0271
+/// use ic_wire::{WireSchema, typescript::Wire};
+/// trait Field { type Layout: Wire; }
+/// impl Field for std::net::Ipv6Addr { type Layout = [u8; 16]; }
+/// struct Stored { addr: std::net::Ipv6Addr }
+/// #[derive(WireSchema)]
+/// #[wire_schema(project = "Field", source = "Stored")]
+/// struct Layout { addr: [u8; 8] }
+/// ```
 pub trait Wire {
     /// Produce metadata using `context.describe` for every nested Rust type.
     ///

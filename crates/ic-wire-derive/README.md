@@ -1,10 +1,10 @@
 # IC Wire derive
 
-Rust declarations for IC Wire. Use the coordinated re-export.
+Use the macros re-exported by `ic-wire` so that the generated code matches the runtime.
 
 ```toml
 [dependencies]
-ic-wire = { path = "../ic-wire", features = ["typescript"] }
+ic-wire = { version = "0.34", features = ["typescript"] }
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -19,8 +19,8 @@ Unsupported attributes fail explicitly. Fixed layouts support generics, borrowed
 fields, symmetric field and variant renames, standard `serde_bytes` and qualified
 IC Wire packed adapters. Renamed dependencies use `#[wire(crate = "dependency_name")]`.
 
-The same derive works on native and Wasm DTOs. It emits the same schema trait
-implementation on both targets.
+`WireSchema` supplies the fixed-layout marker for fixed Serde types. Enabling
+`typescript` also generates schema metadata on native and Wasm targets.
 
 Use `#[derive(ic_wire::Wire)]` on the request and reply types of an
 `ic_wire::Method`. Enable `typescript` for client metadata. Add optional fields to the same declaration with

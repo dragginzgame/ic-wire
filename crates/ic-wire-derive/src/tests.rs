@@ -139,3 +139,20 @@ fn checks_extension_carrier_position_in_wire_derive() {
         assert!(super::expand_schema(&syn::parse_str(input).unwrap()).is_ok());
     }
 }
+
+#[test]
+fn rejects_invalid_field_mapping_declarations() {
+    for input in [
+        r#"#[wire_schema(source = "Source")] struct D;"#,
+        r#"#[wire_schema(project = "F", project = "G")] struct D;"#,
+        r#"#[wire_schema(project = "F")] struct D { #[wire(extensions)] data: Slot }"#,
+        r#"#[wire_schema(project = "F", source = "S")] struct D(u8);"#,
+        r#"#[wire_schema(project = "F", source = "S")] enum D { Pair(u8, u8) }"#,
+        r#"struct D { #[wire_schema(project = "F")] value: u8 }"#,
+    ] {
+        assert!(
+            super::expand_schema(&syn::parse_str(input).unwrap()).is_err(),
+            "{input}"
+        );
+    }
+}

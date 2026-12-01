@@ -1,6 +1,12 @@
 # Changelog
 
-## [0.34.3] - Unreleased
+## [0.34.3] - 2026-12-01
+
+### ✨ Added
+
+- `WireSchema` can project DTO fields through a consumer-owned layout trait and
+  check a local layout against the fields or variants of a foreign Serde type.
+  [IC Wire #20](https://github.com/dragginzgame/ic-wire/issues/20)
 
 ### 🛠️ Tooling
 

@@ -5,17 +5,17 @@ bulk-field advice and generated TypeScript clients. The codec is `no_std` with `
 Wasm-safe and independent of IC SDKs. Rust 1.100.0 is the compiler floor and the
 pinned development toolchain.
 
-The product crates are `ic-wire` and `ic-wire-derive`, both prepared at **0.34.2**.
+`ic-wire` re-exports the macros from its matching `ic-wire-derive` release.
 Start with the [package guide](crates/ic-wire/README.md) for installation, a Rust
 round trip, feature flags and TypeScript delivery.
 
 - One `Encoding` selection covers payloads and request/response frames.
-- Derive `Wire` on message structs and tuple structs. Every record carries a sparse
+- Derive `Wire` on message structs and tuple structs. Each derived record carries a sparse
   extension block. Closed enum payloads recursively project their fields.
 - Owned, reusable `Vec` and caller-slice outputs share bounded field admission.
 - Explicit byte, text, list and packed fields retain consumer-selected layouts.
-- Optional schema collection and derive feed one validated graph and one
-  bundled TypeScript interpreter. No default features are enabled.
+- The `typescript` feature adds schema collection and generated clients backed
+  by one bundled TypeScript interpreter. The message derive works with default features.
 - Transport, authentication, retries, endpoint execution and deployment belong
   to consuming applications.
 
@@ -24,7 +24,7 @@ they are not a process heap cap. Custom Serde work remains trusted. Preserve
 original bytes for signing, hashing and retries because decode/re-encode may
 normalize collections or accepted noncanonical encodings.
 
-For the 0.33 cutover, upgrade both peers and regenerate clients together. Wrap a
+When upgrading from the pre-0.33 positional format, switch both peers and regenerate clients together. Wrap a
 scalar, enum or result root in `Message<T>`. Keep existing fields in the core
 and assign stable IDs to new optional fields. Migrate persisted positional
 Wire bytes explicitly before reading them with the new codec.
@@ -61,8 +61,7 @@ make install-hooks
 `make tools-check` checks them offline. Make configures their PATH. For direct
 interactive use, add `.tools/host/bin` and `.tools/rust/common/bin` to PATH.
 
-Run `make install-hooks` once per clone, including existing clones after this
-setup update. It sets repository-local `core.hooksPath` to
+Run `make install-hooks` once per clone. It sets repository-local `core.hooksPath` to
 `vendor/toko-tooling/.githooks`; it refuses to replace conflicting hooks.
 The shared pre-commit hook formats the staged selection in isolation, rejects
 partially staged files, and preserves unrelated working edits. It never installs

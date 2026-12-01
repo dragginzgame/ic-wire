@@ -1,20 +1,15 @@
 # Installed IC instruction runner
 
-This private native package belongs to the single qualification workspace and
-consumes locked published Testkit 0.110.0 for original PocketIC client/type identities.
-The Rust driver selects Testkit’s managed-server capability, verifies a prepared
-PocketIC 16.1.0 executable, and supplies explicit startup, lifetime and output
-budgets. It retains process/cleanup evidence and bounded server logs, explicitly
-closes its instance, independently observes deletion, then stops the server.
-It creates/funds/installs two disposable canisters, queries each with distinct
-callers, then stops/deletes them and closes the owned instance/server.
+The native driver uses IC Testkit’s managed PocketIC server. It verifies the
+prepared executable, starts the server with time and output limits, and installs
+a disposable canister for each measured profile. After the queries it deletes
+the canisters, closes the instance, checks its deletion status, and stops the
+server. The run retains the server logs and process cleanup report.
 
-The driver and guest share qualification/Cargo.toml and Cargo.lock. PocketIC 16.1.0 requires thiserror 2.0.18 in this graph; Platform Types
-0.21.2 uses a compatible requirement. Generic-array 0.14.7 remains selected. No native simulator,
-Candid or SDK is added to product Wire. The guest uses locked Platform Runtime 0.23.17;
-its dependency-free `system-raw` feature supplies the IC operations. The private
-guest owns one fixed query export with a narrowly expected Rust 2024 unsafe
-attribute; product Wire continues to forbid unsafe code.
+The [qualification lockfile](../Cargo.lock) selects Testkit, PocketIC and the
+guest’s Platform Runtime. The instruction-counter guest uses the
+`system-raw` feature for its IC query export. Simulator dependencies are
+confined to qualification.
 
 From the repository root, explicitly select a prepared server:
 
@@ -55,6 +50,11 @@ cargo run --locked --manifest-path qualification/Cargo.toml -p ic-wire-compatibi
 Each `numeric-*-ic` Cargo example builds an IC query as a Wasm cdylib. The
 `numeric-*` native examples run the same codecs and inputs with an instrumented
 allocator. The IC targets use Platform Runtime’s raw system calls. Use the
-measurement runner above to select the appropriate examples and profiles.
+numeric runner to build and measure all four representations at opt-z and opt-3:
+
+```sh
+POCKET_IC_BIN=/absolute/path/to/pocket-ic bash qualification/ic-wire-instructions/run.sh --numeric
+```
+
 The Wire rows compare list field representations inside the same sparse
 message root. Each measured payload includes its empty extension block.

@@ -820,7 +820,7 @@ version = "0.80.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e4663171264c16016311a52ef2e4da62b653f409c162f45cc1e6812e07601b8"
 dependencies = [
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "thiserror 2.0.18",
 ]
 
@@ -860,9 +860,9 @@ dependencies = [
 
 [[package]]
 name = "ic-platform-runtime"
-version = "0.23.29"
+version = "0.23.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c189d24f34216d93c5acf8bcd3c28dc7dc6046d704bf538b461c19569450d2f7"
+checksum = "9aa06937f4b0335e35e4d0142b5964df3bc1afaafa6507990ea890f8876b5ece"
 
 [[package]]
 name = "ic-platform-types"
@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "ic-wire"
-version = "0.34.2"
+version = "0.34.3"
 dependencies = [
  "bytemuck",
  "ic-platform-types",
@@ -953,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "ic-wire-derive"
-version = "0.34.2"
+version = "0.34.3"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -966,7 +966,7 @@ version = "0.1.0"
 dependencies = [
  "ic-testkit",
  "serde_json",
- "sha2 0.11.2",
+ "sha2 0.11.3",
  "tokio",
  "toko-tooling",
 ]
@@ -2037,9 +2037,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
