@@ -3,8 +3,8 @@ use core::cell::Cell;
 use ic_platform_runtime::raw;
 use wire::{Direction, Encoding, Limits};
 
-#[path = "records/word.rs"]
-mod word;
+mod records;
+use records::word;
 use word::Word;
 
 thread_local! { static COUNT: Cell<u32> = const { Cell::new(0) }; }

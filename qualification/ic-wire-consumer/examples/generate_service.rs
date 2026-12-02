@@ -2,8 +2,8 @@
 use std::{fs, path::PathBuf};
 use wire::typescript::{Method, PayloadLimits, SchemaLimits, ServiceMethod, ValidatedRegistry};
 
-#[path = "records/word.rs"]
-mod word;
+mod records;
+use records::word;
 
 fn main() {
     let directory = PathBuf::from(std::env::args_os().nth(1).expect("output directory"));

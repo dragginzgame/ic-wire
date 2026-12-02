@@ -261,7 +261,7 @@ The DTO can borrow that context while a custom Serde sequence stages and
 emits each row, reusing a bounded scratch slice. Return only after the
 complete DTO has been written. Postcard still owns the field representations
 and Wire admits both preparation and output. The qualification fixture shows
-the layout and depth calls for this pattern. [Row-local fixture](../../qualification/ic-wire-consumer/examples/evolution_contract/slice_rows.rs)
+the layout and depth calls for this pattern. [Row-local fixture](../../qualification/ic-wire-consumer/examples/evolution_contract/fixture/slice_rows.rs)
 
 ## Choose where recovery is allowed
 

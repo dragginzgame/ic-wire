@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.34.6] - 2026-12-02
+
+### 🔧 Changed
+
+- Moved evolution tests into dedicated modules and shared the raw-service record through ordinary Rust module discovery. [IC Wire #22](https://github.com/dragginzgame/ic-wire/issues/22)
+
 ## [0.34.5] - 2026-12-02
 
 ### 🐛 Fixed

@@ -1,6 +1,5 @@
 //! Concrete nested DTOs for cross-language evolution and admission tests.
 #[cfg(any(test, feature = "evolution-caller-buffer"))]
-#[path = "slice_rows.rs"]
 mod slice_rows;
 use serde::{Deserialize, Serialize};
 use wire::{
