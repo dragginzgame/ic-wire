@@ -1,6 +1,88 @@
 //! Consumer-owned field mappings for fixed Serde inspection.
 use quote::{format_ident, quote};
-use syn::{Data, DeriveInput, Fields, Path};
+use syn::ext::IdentExt;
+use syn::{Data, DeriveInput, Field, Fields, FieldsNamed, Path};
+
+// Only an unconditional, symmetric skip can describe a fixed positional record.
+pub(super) fn skipped(field: &Field) -> bool {
+    let mut attrs = field.attrs.iter().filter(|a| {
+        let p = a.path();
+        p.is_ident("serde") || p.is_ident("wire") || p.is_ident("wire_schema")
+    });
+    attrs.next().is_some_and(|a| {
+        a.path().is_ident("serde") && a.parse_args::<syn::Ident>().is_ok_and(|id| id == "skip")
+    }) && attrs.next().is_none()
+}
+
+fn serialized_fields(fields: &FieldsNamed, owner: &Path) -> syn::Result<Vec<(String, String)>> {
+    fields
+        .named
+        .iter()
+        .filter(|f| !skipped(f))
+        .map(|field| {
+            let rust = field
+                .ident
+                .as_ref()
+                .expect("named field")
+                .unraw()
+                .to_string();
+            let (rename, _) = super::member_attributes(&field.attrs, true, Some(owner))?;
+            Ok((rust.clone(), rename.unwrap_or(rust)))
+        })
+        .collect()
+}
+
+pub(super) fn attest(
+    input: &DeriveInput,
+    fields: &FieldsNamed,
+    owner: &Path,
+) -> syn::Result<proc_macro2::TokenStream> {
+    let fields = serialized_fields(fields, owner)?;
+    let pairs = fields
+        .iter()
+        .map(|(rust, serialized)| quote!((#rust, #serialized)));
+    let name = &input.ident;
+    let (imp, args, bounds) = input.generics.split_for_impl();
+    Ok(quote! {
+        impl #imp #owner::WireFieldOrder for #name #args #bounds {
+            const FIELDS: &'static [(&'static str, &'static str)] = &[#(#pairs),*];
+        }
+    })
+}
+
+fn check_order(
+    fields: &FieldsNamed,
+    source: &Path,
+    owner: &Path,
+) -> syn::Result<proc_macro2::TokenStream> {
+    let fields = serialized_fields(fields, owner)?;
+    let count = fields.len();
+    let name_span = proc_macro2::Span::call_site();
+    let support = quote!(#owner::typescript::__private);
+    let checks = fields.iter().enumerate().map(|(i, (rust, serialized))| {
+        let message = format!("source mirror field order mismatch at position {}: mirror field `{rust}` serialized as `{serialized}`", i + 1);
+        let rust = syn::LitByteStr::new(rust.as_bytes(), name_span);
+        let serialized = syn::LitByteStr::new(serialized.as_bytes(), name_span);
+        quote! {
+            const _: () = if let ::core::option::Option::Some(order) = ORDER {
+                if #i >= order.len() || !::core::matches!(order[#i].0.as_bytes(), #rust) || !::core::matches!(order[#i].1.as_bytes(), #serialized) {
+                    ::core::panic!("{}", #message);
+                }
+            };
+        }
+    });
+    Ok(quote! {
+        const _: () = {
+            #[allow(unused_imports)]
+            use #support::Unattested as _;
+            const ORDER: ::core::option::Option<&[(&str, &str)]> = #support::SourceOrder::<#source>::ORDER;
+            const _: () = if let ::core::option::Option::Some(order) = ORDER {
+                assert!(order.len() == #count, "source mirror serialized field count mismatch");
+            };
+            #(#checks)*
+        };
+    })
+}
 
 #[derive(Default)]
 pub(super) struct Layout {
@@ -74,6 +156,7 @@ impl Layout {
                 "checked source layouts require a concrete declaration",
             ));
         }
+        let mut order = quote!();
         let check = match &input.data {
             Data::Struct(record) => {
                 let Fields::Named(fields) = &record.fields else {
@@ -82,14 +165,20 @@ impl Layout {
                         "expected a named source record",
                     ));
                 };
+                order = check_order(fields, source, owner)?;
                 let names = fields.named.iter().map(|f| &f.ident);
-                let types = fields.named.iter().map(|f| &f.ty);
+                let active = fields.named.iter().enumerate().filter(|(_, f)| !skipped(f));
                 let vars: Vec<_> = (0..fields.named.len())
                     .map(|i| format_ident!("__wire_field_{i}"))
                     .collect();
+                let checks = active.map(|(i, f)| {
+                    let ty = &f.ty;
+                    let var = &vars[i];
+                    quote!(check::<#ty, _>(#var);)
+                });
                 quote! {
                     let #source { #(#names: #vars),* } = stored;
-                    #(check::<#types, _>(#vars);)*
+                    #(#checks)*
                 }
             }
             Data::Enum(item) => {
@@ -118,6 +207,7 @@ impl Layout {
             }
         };
         Ok(quote! {
+            #order
             impl #project for #source { type Layout = #name; }
                 const _: fn(&#source) = |stored| {
                     fn check<L: #owner::typescript::Wire, T: #project<Layout = L>>(_: &T) {}

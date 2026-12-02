@@ -30,6 +30,17 @@ const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
 #[doc(hidden)]
 pub mod __private {
     pub use serde_json::{Value, json};
+
+    // At a concrete mirror site, the inherent constant takes precedence over
+    // the imported fallback trait only when the source attests its order.
+    pub struct SourceOrder<T>(core::marker::PhantomData<T>);
+    pub trait Unattested {
+        const ORDER: Option<&'static [(&'static str, &'static str)]> = None;
+    }
+    impl<T> Unattested for SourceOrder<T> {}
+    impl<T: crate::WireFieldOrder> SourceOrder<T> {
+        pub const ORDER: Option<&'static [(&'static str, &'static str)]> = Some(T::FIELDS);
+    }
 }
 
 /// Generated client modules require this metadata/runtime interface marker.

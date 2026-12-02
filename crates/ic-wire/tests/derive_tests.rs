@@ -510,3 +510,63 @@ fn fixed_marker_survives_disabled_consumer_inspection() {
     fn needs_fixed<T: ic_wire::evolution::inline::Fixed>() {}
     needs_fixed::<Dto>();
 }
+
+#[test]
+fn attested_mirror_follows_serialized_positions() {
+    trait Field {
+        type Layout: Wire;
+    }
+    impl Field for String {
+        type Layout = String;
+    }
+
+    #[derive(Serialize, ic_wire::WireSchema)]
+    struct Action {
+        #[serde(rename = "origin")]
+        from: String,
+        #[serde(skip)]
+        cache: (),
+        name: String,
+        to: String,
+    }
+    #[derive(ic_wire::WireSchema, Serialize)]
+    #[wire_schema(project = "Field", source = "Action")]
+    struct Mirror {
+        #[serde(skip)]
+        cache: (),
+        #[serde(rename = "origin")]
+        from: String,
+        name: String,
+        to: String,
+    }
+    assert_eq!(
+        <Action as ic_wire::WireFieldOrder>::FIELDS,
+        &[("from", "origin"), ("name", "name"), ("to", "to")]
+    );
+    let action = Action {
+        from: "A".into(),
+        cache: (),
+        name: "B".into(),
+        to: "C".into(),
+    };
+    let mirror = Mirror {
+        cache: action.cache,
+        from: action.from.clone(),
+        name: action.name.clone(),
+        to: action.to.clone(),
+    };
+    let () = mirror.cache;
+    let bytes = b"\x01A\x01B\x01C";
+    assert_eq!(postcard::to_allocvec(&action).unwrap(), bytes);
+    assert_eq!(postcard::to_allocvec(&mirror).unwrap(), bytes);
+    let graph = ValidatedRegistry::from_type::<Mirror>("Action", SchemaLimits::default()).unwrap();
+    let schema: Value = serde_json::from_str(&graph.metadata_json().unwrap()).unwrap();
+    let fields = schema["Action"]["fields"].as_array().unwrap();
+    assert_eq!(
+        fields
+            .iter()
+            .map(|f| f["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["origin", "name", "to"]
+    );
+}

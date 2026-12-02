@@ -160,8 +160,8 @@ other Serde attributes except the sealed standard `with = "serde_bytes"` and
 qualified `ic_wire::serde_packed::{bools,finite_f32,finite_f64,nonzero_i64,heap_u64}`
 field projections, unsupported Wire attributes, explicit enum discriminants and
 unions reject. Packed adapter paths follow the selected Wire dependency name.
-This conservative subset does not silently approximate rename/flatten/skip/tagged
-or custom serializer layouts. Serde remains the only payload implementation.
+Named records may omit a field with a standalone `#[serde(skip)]`. Conditional
+skips and one-direction skips cannot describe a fixed positional layout. Serde remains the only payload implementation.
 
 Native trait implementations cover fixed-width integers, finite float wrappers,
 bool/unit, strings/Cow text, Option/Result, tuples through arity four, fixed arrays,
@@ -335,10 +335,19 @@ struct AddressRange { start: [u8; 16], end: [u8; 16] }
 
 The second form maps the source to the local declaration. Its named fields
 must exhaust the accessible source fields and match their projected types.
-For enums it checks exhaustive unit and single-payload variants. Use a
-concrete source or type alias. Keep independent Serde byte fixtures for
-field order, variant indices and custom serializers. Rust's structural
-checks cannot establish those byte contracts.
+On a fixed named source record, `WireSchema` automatically records the
+serialized field order of the final struct. Schema-enabled mirror builds automatically check each
+one-based position against its Rust member name and serialized name. Symmetric
+`#[serde(rename = "...")]` supplies the serialized name. Represent skipped
+members in both declarations with a standalone `#[serde(skip)]`; they take
+no position and need no field mapping.
+
+Without source attestation, the mirror checks member coverage and projected
+types only. Keep a source-to-mirror byte fixture to detect reordering.
+For a custom serializer, the source owner can implement `WireFieldOrder`
+manually and qualify the declared order against actual encoded bytes. Enum
+mirrors check exhaustive unit and single-payload variants; qualify variant
+indices separately. Use a concrete source or type alias.
 
 Toko can substitute its existing `EndpointField` for `Field`, including
 its ULID and container mappings. Use the first form for `EndpointSchema`

@@ -49,6 +49,17 @@ type Projection = fn(&mut SchemaContext) -> Result<Value, GenerationError>;
 /// #[wire_schema(project = "Field", source = "Stored")]
 /// struct Layout { addr: [u8; 8] }
 /// ```
+///
+/// ```compile_fail,E0080
+/// use ic_wire::{WireSchema, typescript::Wire};
+/// trait Field { type Layout: Wire; }
+/// impl Field for String { type Layout = String; }
+/// #[derive(WireSchema)]
+/// struct Action { from: String, name: String, to: String }
+/// #[derive(WireSchema)]
+/// #[wire_schema(project = "Field", source = "Action")]
+/// struct Mirror { name: String, from: String, to: String }
+/// ```
 pub trait Wire {
     /// Produce metadata using `context.describe` for every nested Rust type.
     ///

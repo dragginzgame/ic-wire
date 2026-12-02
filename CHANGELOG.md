@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.34.5] - 2026-12-02
+
+### 🐛 Fixed
+
+- Source mirrors now reject reordered positional fields at compile time when
+  the source derives `WireSchema` or supplies field-order metadata itself. [IC Wire #21](https://github.com/dragginzgame/ic-wire/issues/21)
+
+### 🔧 Changed
+
+- Adopted Toko Tooling 0.47.3 in the product and qualification workspaces.
+
 ## [0.34.4] - 2026-12-01
 
 ### 🔧 Changed

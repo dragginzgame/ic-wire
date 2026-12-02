@@ -34,6 +34,14 @@ pub use finite::{FiniteF32, FiniteF64};
 pub use framing::{Direction, Encoding, method_id, validate_request_header};
 
 pub use ic_wire_derive::{Wire, WireSchema};
+
+/// Attests the ordered (Rust field name, serialized field name) pairs of a
+/// fixed Serde record. Omit fields that are always skipped. Consumers with
+/// custom serializers must qualify this declaration against their actual bytes.
+pub trait WireFieldOrder {
+    /// Fields in positional serialization order.
+    const FIELDS: &'static [(&'static str, &'static str)];
+}
 pub use limits::Limits;
 pub use packed::{Packed, PackedElement};
 

@@ -80,6 +80,9 @@ fn fields(
     let mut entries = Vec::new();
     let mut extension = None;
     for (index, field) in fields.iter().enumerate() {
+        if named && schema_layout::skipped(field) {
+            continue;
+        }
         let (ordinary, carrier) = extension_attribute(&field.attrs)?;
         let (rename, adapter) = member_attributes(&ordinary, true, Some(owner))?;
         if carrier {
@@ -266,6 +269,13 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
             "project requires a fixed Serde layout",
         ));
     }
+    let field_order = match &input.data {
+        Data::Struct(syn::DataStruct {
+            fields: Fields::Named(fields),
+            ..
+        }) if fixed => Some(schema_layout::attest(input, fields, &owner)?),
+        _ => None,
+    };
     let fixed_marker = fixed.then(|| {
         let (implementation, parameters, bounds) = input.generics.split_for_impl();
         quote!(impl #implementation #owner::evolution::inline::Fixed for #name #parameters #bounds {})
@@ -286,6 +296,7 @@ fn expand_schema(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     Ok(quote! {
         #fixed_marker
+        #field_order
         #gate
         #owner::__wire_evolution_schema! {
             #mapping
