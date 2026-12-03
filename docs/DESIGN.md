@@ -44,6 +44,11 @@ or package splits need a concrete caller or measured justification.
 
 ## Current contract
 
+The restart established the replacement crates as independently qualified products.
+Their release process and qualification fixtures exercise the current implementation.
+Endpoint execution moved downstream, and the predecessor implementation was retired
+as a comparison target.
+
 The current API, metadata and runtime form one contract. Legacy API, wire, schema,
 acceptance and budget compatibility are not requirements. There are no versioned
 compatibility lanes, fallback readers or automatic rewrites of consumer Serde.
