@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.34.8] - 2026-12-03
+
+### 🔧 Changed
+
+- Adopted Toko Tooling 0.47.5 in the product and qualification workspaces.
+
 ## [0.34.7] - 2026-12-03
 
 ### 🔧 Changed
