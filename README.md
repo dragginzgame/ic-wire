@@ -102,7 +102,7 @@ measurement commands; see [qualification](qualification/README.md) for their
 prerequisites and evidence limits. IC measurements additionally require explicitly
 selecting PocketIC.
 
-Toko Tooling **0.47.3** is installed through its authenticated published exporter.
+Toko Tooling **0.47.4** is installed through its authenticated published exporter.
 `.toko-tooling.snapshot` records source identity and owned bytes.
 `make snapshot-check` verifies only installed bytes; `make toko-tooling-check`
 also admits product declarations and Cargo.lock. `make qualification-tooling-check`

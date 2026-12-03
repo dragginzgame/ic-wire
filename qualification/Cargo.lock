@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "ic-wire"
-version = "0.34.6"
+version = "0.34.7"
 dependencies = [
  "bytemuck",
  "ic-platform-types",
@@ -953,7 +953,7 @@ dependencies = [
 
 [[package]]
 name = "ic-wire-derive"
-version = "0.34.6"
+version = "0.34.7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2390,9 +2390,9 @@ dependencies = [
 
 [[package]]
 name = "toko-tooling"
-version = "0.47.3"
+version = "0.47.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8dcc39cae39b49b29aacb7498f32d7b004b0b1aea97e1763f27be9b46e1a968"
+checksum = "89bf009160da1adcc6129f768f081fcbb9df2f7827f8b515f6fc3dab1752c1d0"
 
 [[package]]
 name = "tower"

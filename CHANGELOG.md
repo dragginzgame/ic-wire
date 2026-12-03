@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.34.7] - Unreleased
+## [0.34.7] - 2026-12-03
 
 ### 🔧 Changed
 
@@ -8,6 +8,7 @@
   measured Toko Project opt-z Wasm by 42,760 bytes. Added
   `make measure-codec-scale` for separate request and reply size measurements.
   [IC Wire #24](https://github.com/dragginzgame/ic-wire/issues/24)
+- Adopted Toko Tooling 0.47.4 in both workspaces.
 
 ## [0.34.6] - 2026-12-02
 
