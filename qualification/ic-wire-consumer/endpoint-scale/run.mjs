@@ -7,6 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cases, guest, verify } from './fixture.mjs';
 
+import { flags, codeBytes } from './wasm.mjs';
+
 const { values } = parseArgs({
   options: {
     base: { type: 'string' }, candidate: { type: 'string', default: 'WORKTREE' },
@@ -33,8 +35,6 @@ function run(tool, args, options = {}) {
   return r.stdout?.trimEnd();
 }
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
-const flags = ['mutable-globals', 'nontrapping-float-to-int', 'bulk-memory', 'sign-ext', 'reference-types',
-  'multivalue', 'bulk-memory-opt', 'call-indirect-overlong'].map(f => '--enable-' + f);
 const cache = resolve('qualification/target/endpoint-scale');
 mkdirSync(cache, { recursive: true });
 const output = mkdtempSync(join(cache, 'run-'));
@@ -85,17 +85,6 @@ function snapshot(ref) {
     rmSync(stage, { recursive: true });
   }
   return { dir, ref, commit, source, guest_sha256: sha(src), lock_sha256: sha(readFileSync(join(dir, 'qualification/Cargo.lock'))) };
-}
-function codeBytes(bytes) {
-  let at = 8;
-  while (at < bytes.length) {
-    const id = bytes[at++];
-    let size = 0, shift = 0, b;
-    do { b = bytes[at++]; size += (b & 127) * 2 ** shift; shift += 7; } while (b & 128);
-    if (id === 10) return size;
-    at += size;
-  }
-  throw Error('missing Wasm code section');
 }
 function build(input, profile, name = 'endpoint-scale') {
   const target = join(input.dir, 'target');

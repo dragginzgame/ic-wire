@@ -57,6 +57,41 @@ directory. Subsequent runs reuse Cargo builds for identical inputs. This is an
 on-demand synthetic codec benchmark; use the full application build to measure
 Toko's endpoint wrappers, authorization, storage and application code together.
 
+## Closed Serde frame codec sizes
+
+Run `make measure-codec-scale` from the repository root with Node, Rust 1.100.0,
+the Wasm target and Binaryen 133. Set `WASM_OPT` to select its executable.
+The command builds request decoding and reply encoding separately with opt-z,
+fat LTO and one codegen unit. It saves the optimized modules and a JSON report
+of whole-module and code-section bytes before and after Binaryen in the printed directory.
+
+The guest follows Canic’s closed Serde path. Requests use `decode_projected`
+and reject unknown extensions. Replies use `encode_closed_core`, including
+the shared writer adopted for [Canic #131](https://github.com/dragginzgame/canic/issues/131).
+The guest exposes a buffer and one callable export per method. Node exercises
+every optimized export with literal frames, two integer widths on the wire,
+and exhausted node budgets. Decode also checks method identity, truncation
+and unknown extensions.
+
+The one-method control and 46-method builds distinguish method overhead from
+distinct Rust declarations. The nested fixture uses a header, string, vector
+of rows and closed enum. The varied case cycles through 27 combinations of
+u16/u32/u64 fields across the 46 methods. All variants use identical payload
+bytes for each sample and the same limits. The totals include fixture value
+construction or observation and the exchange buffer. The guest excludes Canic
+wrappers, application logic, and schema generation.
+
+On Wire 0.34.6 the final sizes for 46 method IDs were:
+
+| DTO layout | Request module / code bytes | Reply module / code bytes |
+| --- | ---: | ---: |
+| Shared nested DTO | 17,915 / 16,327 | 18,952 / 16,737 |
+| Distinct nested DTOs, same field types | 18,337 / 16,750 | 19,342 / 17,133 |
+| Distinct nested DTOs, varied field types | 62,345 / 60,674 | 46,511 / 44,063 |
+
+These are separate synthetic modules. Attribution of Project's full-canister
+delta requires a matched application build. [IC Wire #24](https://github.com/dragginzgame/ic-wire/issues/24)
+
 ## Schema evolution
 
 `make test-evolution` checks sparse framing, typed recovery, schema admission,

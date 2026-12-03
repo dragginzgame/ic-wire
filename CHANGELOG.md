@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.34.7] - Unreleased
+
+### 🔧 Changed
+
+- Inlined bounded sequence-element access during Serde decoding. This reduced the
+  measured Toko Project opt-z Wasm by 42,760 bytes. Added
+  `make measure-codec-scale` for separate request and reply size measurements.
+  [IC Wire #24](https://github.com/dragginzgame/ic-wire/issues/24)
+
 ## [0.34.6] - 2026-12-02
 
 ### 🔧 Changed

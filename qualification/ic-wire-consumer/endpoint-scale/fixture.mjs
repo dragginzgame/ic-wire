@@ -16,7 +16,7 @@ export function guest(count, shape, metered) {
   }).join('');
 }
 
-function header(name, direction) {
+export function header(name, direction) {
   let hash = 0xcbf29ce484222325n;
   for (const byte of Buffer.from('ic-wire:method:' + name)) {
     hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);

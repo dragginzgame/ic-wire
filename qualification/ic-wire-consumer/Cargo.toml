@@ -20,6 +20,11 @@ path = "src/bin/generate.rs"
 required-features = ["schema"]
 
 [features]
+codec-scale-many = []
+codec-scale-distinct = []
+codec-scale-nested = []
+codec-scale-encode = []
+codec-scale-varied = ["codec-scale-distinct", "codec-scale-nested"]
 schema = ["wire/typescript"]
 ic = ["dep:ic-platform-runtime"]
 evolution-qualification = ["schema", "wire/api-manifest"]
@@ -85,3 +90,8 @@ required-features = ["evolution-qualification"]
 name = "evolution-upgrade"
 path = "examples/evolution_contract/upgrade.rs"
 required-features = ["evolution-qualification"]
+
+[[example]]
+name = "codec-scale"
+path = "examples/codec_scale/mod.rs"
+crate-type = ["cdylib"]

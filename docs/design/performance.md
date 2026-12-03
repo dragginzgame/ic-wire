@@ -28,6 +28,55 @@ reply encodes from 16,744 to 17,072. At opt-3 without post-link optimization
 the increases were 5.2% and 17.0%. The probe verified the same 23-byte request
 and 3-byte reply payloads. All eight native allocation test groups passed.
 
+## Bounded request decoding in Project 0.46.0
+
+A controlled build of the Toko 0.46.0 working tree at `5bb5cb1a` used Wire
+0.34.6, Canic 0.300.0, Rust 1.100.0, release opt-z, fat LTO, one codegen unit
+and Binaryen 133 `-Oz`. Each candidate changed only inlining in Wire's bounded
+Serde decoder. Project's default features, application sources and locked
+supplier versions were fixed. All candidates preserved the 229 exports and
+the contents of all 226 custom sections.
+
+| Inlining change | Full Project Wasm bytes | Code-section bytes | Whole-module change |
+| --- | ---: | ---: | ---: |
+| Baseline | 3,070,054 | 2,794,865 | — |
+| Keep sequence deserialization out of line | 3,070,232 | 2,795,042 | +178 |
+| Always inline the admitted seed's `deserialize` | 3,058,696 | 2,783,524 | −11,358 |
+| Always inline the bounded sequence access method `next_element_seed` | 3,027,294 | 2,752,340 | −42,760 |
+| Always inline both seed and access methods | 3,025,736 | 2,750,787 | −44,318 |
+
+`next_element_seed` forwards the caller's seed with the current budget and
+depth. Serde also uses sequence access for positional struct fields. A separate
+name-preserving build contained 374 identifiable bounded `next_element_seed`
+specializations before the access-method change and none after it. The release
+sizes in the table come from stripped builds. The varied-width 46-method fixture
+alone missed this opportunity: its 62,345-byte decode module was byte-for-byte
+identical after the access-method change. Conversely, keeping sequence decoding
+out of line saved 6,767 fixture bytes and slightly increased Project size.
+
+At Rust opt-3 the access-method candidate increased linked Project Wasm by
+285 bytes (4,260,660 to 4,260,945), or 261 bytes after the same Binaryen pass
+(3,690,912 to 3,691,173). Inlining both methods increased the opt-3 post-link
+module by 3,936 bytes.
+
+A separate PocketIC 16.1.0 guest measured Canic's `decode_frame` on the actual
+`Creation<CreateGeneratorLayers>` request and its `STUDIO_CREATION` limits.
+Counters bracketed decoding, excluding request construction, encoding, and
+endpoint logic. All three samples per case agreed.
+
+| Layers in request | Baseline instructions | Inline access | Inline access and seed |
+| ---: | ---: | ---: | ---: |
+| 1 | 12,197 | 12,128 | 12,276 |
+| 8 | 24,714 | 24,547 | 25,584 |
+| 32 | 66,765 | 66,262 | 70,347 |
+
+The access-method change passed the Wire product tests and nine allocation
+qualification groups. A differential Wasm probe matched the baseline on
+34,270 decoded values and typed refusals across 46 method IDs, including
+truncation, unknown extensions and byte, node, allocation and depth boundaries.
+The experiment measured the codec on these inputs; end-to-end Project latency
+was outside its scope. [IC Wire #24](https://github.com/dragginzgame/ic-wire/issues/24)
+
 ## Standalone Wasm
 
 Run `make measure-consumer-wasm` from the repository root with locked dependencies,

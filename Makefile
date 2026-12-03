@@ -36,6 +36,7 @@ help:
 	  'test-consumer         Standalone contract against the current codec' \
 	  'check-consumer-wasm   Build/run the current Wasm consumer (Node required)' \
 	  'measure-consumer-wasm Measure current opt-z/opt-3 consumer Wasm sizes' \
+	  'measure-codec-scale    Measure closed Serde request and reply codecs separately' \
 	  'measure-endpoint-scale Compare generated many-endpoint canisters (SCALE_ARGS)' \
 	  'measure-consumer-ic   Installed counters (explicit POCKET_IC_BIN required)' \
 	  'lint-instructions    Lint the native driver without starting PocketIC' \
@@ -152,6 +153,10 @@ test-consumer check-consumer-wasm: qualification-tooling-check | toko-execution-
 .PHONY: measure-consumer-wasm
 measure-consumer-wasm: qualification-tooling-check | toko-execution-check
 	node qualification/ic-wire-consumer/measure-wasm.mjs
+
+.PHONY: measure-codec-scale
+measure-codec-scale: qualification-tooling-check | toko-execution-check
+	node qualification/ic-wire-consumer/endpoint-scale/codec.mjs
 
 .PHONY: measure-endpoint-scale
 measure-endpoint-scale:
