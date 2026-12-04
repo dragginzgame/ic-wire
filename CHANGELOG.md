@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.34.9] - 2026-12-04
+
+### 🛠️ Tooling
+
+- Adopted Toko Tooling 0.47.7 in both workspaces.
+
+### 📚 Documentation
+
+- Clarified schema support on Wasm and the scope of a Wire release. The contributor guide now points to the maintained qualification commands and CI workflow.
+- Corrected the package guide’s payload sizes for sparse roots and identified the historical positional-codec benchmarks.
+
 ## [0.34.8] - 2026-12-03
 
 ### 🔧 Changed

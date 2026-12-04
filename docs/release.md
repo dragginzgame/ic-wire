@@ -66,8 +66,9 @@ BigInt, UTF-8, typed arrays, selected spans, ownership, limits and malformed inp
 
 ## Publication procedure
 
-Use this procedure only for a separately authorized release of the selected
-version. The repository has no automatic release runner.
+A request to release, ship or deploy Wire includes GitHub delivery and crates.io
+publication of both product packages. Follow the [delivery scope](../TOKO-TOOLING.md#scope-and-authorization)
+and use the manual publication steps below.
 
 For a version bump, update `workspace.package.version` and the exact
 `ic-wire-derive` requirement in the root `Cargo.toml` together. Match the new
@@ -75,10 +76,11 @@ requirement in [the pinning exception](../ci/dependency-pinning-exceptions.json)
 
 1. Review final source, versions, package lists and dependency selections. Verify
    registry state and credentials at delivery time; do not treat old supplier
-   freshness observations as a current review. Commit/push only when authorized.
+   freshness observations as a current review.
 2. Reuse unchanged focused runtime evidence and rerun checks affected by changed
    contents or dependencies. Keep final archive verification fresh.
-3. Publish `ic-wire-derive` first. Once its selected version is visible in the
+3. Push the prepared version to GitHub and verify the remote commit.
+   Publish `ic-wire-derive` at that version first. Once its selected version is visible in the
    registry index, verify the core archive against that actual dependency.
 4. Publish `ic-wire`. Confirm both versions and build a fresh registry consumer
    without path patches. Resume partial publication from observed registry state;

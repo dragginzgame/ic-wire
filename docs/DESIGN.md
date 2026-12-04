@@ -44,11 +44,6 @@ or package splits need a concrete caller or measured justification.
 
 ## Current contract
 
-The restart established the replacement crates as independently qualified products.
-Their release process and qualification fixtures exercise the current implementation.
-Endpoint execution moved downstream, and the predecessor implementation was retired
-as a comparison target.
-
 The current API, metadata and runtime form one contract. Legacy API, wire, schema,
 acceptance and budget compatibility are not requirements. There are no versioned
 compatibility lanes, fallback readers or automatic rewrites of consumer Serde.
@@ -60,8 +55,8 @@ contracts; no historical implementation is a dependency or test oracle.
 
 Changing a package version does not make retained data safe to reinterpret.
 Consumers own retained requests, signatures, hashes, browser rollout and persisted
-state. Actual migration, publication and deployment require separate authority;
-this design is not authorization for them.
+state. See the [Wire release procedure](release.md#publication-procedure) for
+package publication.
 
 ## Framing and portable API
 

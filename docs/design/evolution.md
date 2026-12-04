@@ -312,8 +312,8 @@ projector can validate a nested slot and return the original DTO.
 ## Check upgrades from shipped metadata
 
 Emit request/response manifests for each method from the same registry that
-generates clients. In the experiment, the `evolution-upgrade` host command
-compares a candidate directory against one or more recorded baseline directories.
+generates clients. The qualification workspace’s `evolution-upgrade` example
+compares a candidate directory against recorded baseline directories.
 Each directory holds the per-method manifests and a `modes.json` object mapping
 endpoint to `query`, `composite_query`, or `update`. Check ordinary mode,
 declared bounds and the identity as part of the contract.

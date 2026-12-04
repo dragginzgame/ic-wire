@@ -297,7 +297,7 @@ A declaration rule matches only remaining warnings of its specified kind.
 Keep decisions alongside exporter inputs. They affect the diagnostic report
 alone and are absent from generated clients, manifests and wire data.
 
-For issue #7, a local Canic 0.264.0 exporter build applied these two rules
+For [IC Wire #7](https://github.com/dragginzgame/ic-wire/issues/7), a local Canic 0.264.0 exporter build applied these two rules
 through the callback during `canic app export-wire` on Toko's seven-canister
 fixture. The baseline emitted 51 advisories. The configured run removed 25
 ULID and two rarity-tier advisories, retained all 24 cursor advisories, and

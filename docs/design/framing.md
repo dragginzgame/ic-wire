@@ -3,7 +3,7 @@
 Frames have an 11-byte header: ASCII `IW`, a little-endian u64 method ID, then
 request direction `0` or response direction `1`. Payload bytes follow directly.
 `Encoding::Frame` selects identity and direction for the root encode/decode APIs.
-`Encoding::Payload` selects a bare Postcard value.
+`Encoding::Payload` omits the header. Both forms include the message’s root extension block.
 
 `method_id(name)` hashes the UTF-8 domain `ic-wire:method:` and exact name using
 FNV-1a-64. This is routing identity, not authentication or a schema hash.

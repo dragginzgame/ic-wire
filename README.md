@@ -24,10 +24,8 @@ they are not a process heap cap. Custom Serde work remains trusted. Preserve
 original bytes for signing, hashing and retries because decode/re-encode may
 normalize collections or accepted noncanonical encodings.
 
-When upgrading from the pre-0.33 positional format, switch both peers and regenerate clients together. Wrap a
-scalar, enum or result root in `Message<T>`. Keep existing fields in the core
-and assign stable IDs to new optional fields. Migrate persisted positional
-Wire bytes explicitly before reading them with the new codec.
+For existing clients or stored positional payloads, follow the
+[pre-0.33 migration guide](crates/ic-wire/README.md#upgrading-from-the-pre-033-positional-format).
 
 ## Repository map
 
@@ -41,11 +39,8 @@ Wire bytes explicitly before reading them with the new codec.
 
 ## Developing Wire
 
-Contributors can start with the [design glossary](docs/DESIGN.md#vocabulary) and
-the [qualification commands](qualification/README.md) for the part they are changing.
-
-Run commands from this repository root. Prepare the pinned Rust toolchain and
-locked dependencies before running the checks:
+Read the [contributor instructions](AGENTS.md) for Wire’s product constraints.
+Run these setup commands from the repository root:
 
 ```sh
 rustup show
@@ -56,79 +51,16 @@ make install-tools
 make install-hooks
 ```
 
-`rust-toolchain.toml` includes rustfmt, Clippy and `wasm32-unknown-unknown`.
-`make install-tools` explicitly installs the reviewed common host/Rust tools;
-`make tools-check` checks them offline. Make configures their PATH. For direct
-interactive use, add `.tools/host/bin` and `.tools/rust/common/bin` to PATH.
+`make help` lists the available checks. Choose one for the contract you changed.
+For example, `make test-host` runs native schema tests and `make check-wasm-host`
+executes a derived schema on Wasm. See the [qualification guide](qualification/README.md)
+for prerequisites, byte fixtures and benchmark commands. The [CI workflow](.github/workflows/ci.yml)
+defines the checks that run on GitHub.
 
-Run `make install-hooks` once per clone. It sets repository-local `core.hooksPath` to
-`vendor/toko-tooling/.githooks`; it refuses to replace conflicting hooks.
-The shared pre-commit hook formats the staged selection in isolation, rejects
-partially staged files, and preserves unrelated working edits. It never installs
-tools. `make check-formatting-hooks` qualifies that behavior against Wire's
-manifests and formatting inputs. Both `make fmt` and `make fmt-check` cover both
-maintained workspaces.
-
-Choose checks for the affected contract; these commands are not a mandatory
-sequence:
-
-| Scope | Commands |
-| --- | --- |
-| One codec contract | `cargo test -p ic-wire --lib tests::encode_tests --locked` (replace the test name as needed) |
-| Native schema checks | `make test-host`, `make lint-host`, `make doc-host` |
-| Strict derive | `make test-derive`, `make lint-derive` |
-| Allocation admission | `make test-allocation` |
-| Rust/TypeScript exchange | `make test-typescript`, `make lint-typescript` |
-| Strict generated client types and exchange | `make check-typescript` |
-| Standalone Rust consumer | `make test-consumer` |
-| Standalone Wasm execution | `make check-consumer-wasm` |
-| Derived schema execution on Wasm | `make check-wasm-host` |
-| Native instruction driver, without PocketIC | `make lint-instructions`, `make doc-instructions` |
-
-TypeScript exchange requires Node supporting `--experimental-transform-types`.
-Strict checking additionally requires the private pinned compiler:
-
-```sh
-npm ci --prefix qualification/typescript --ignore-scripts --no-audit --no-fund
-make check-typescript
-```
-
-Broad targets are `make test`, `make lint`, `make doc` and `make check-wasm`
-(product workspace, default features), `make test-compatibility` and
-`make lint-compatibility` (qualification workspace, default features), and
-`make fmt-check` (both maintained workspaces). Optional host and TypeScript
-checks require the focused targets above. `make help` lists archive, browser and
-measurement commands; see [qualification](qualification/README.md) for their
-prerequisites and evidence limits. IC measurements additionally require explicitly
-selecting PocketIC.
-
-Toko Tooling **0.47.5** is installed through its authenticated published exporter.
-`.toko-tooling.snapshot` records source identity and owned bytes.
-`make snapshot-check` verifies only installed bytes; `make toko-tooling-check`
-also admits product declarations and Cargo.lock. `make qualification-tooling-check`
-checks all qualification members against the same snapshot.
-
-`make deps-list` lists product packages. Add `DEPENDENCY_MANIFEST=qualification/Cargo.toml` to include qualification packages.
-`make deps-update` includes both maintained workspaces by
-default. Updates accept `DEPENDENCY_PACKAGE` and, with it, `DEPENDENCY_PRECISE`.
-Ordinary registry libraries use compatible version requirements. Exact pins are
-limited to the coordinated Wire derive/runtime pair and the Toko Tooling snapshot; [reasons](AGENTS.md#dependency-selection)
-are recorded in the local overlay. Lockfiles keep ordinary checks reproducible.
-Reviewed tooling updates use `make toko-tooling-preview` and
-`make toko-tooling-update` after updating the Cargo selection. No automatic
-release runner is installed.
-
-The checked-in [CI workflow](.github/workflows/ci.yml) runs on pull requests,
-pushes to `main` and manual dispatch. Linux and macOS run tooling admission,
-non-mutating formatting, hook qualification, strict Rust checks and native product
-contracts. Linux also checks the simulator driver without launching PocketIC,
-executes the standalone Wasm consumer, and checks generated TypeScript with Node
-24.21.0 and the locked compiler. A separate Linux job scans full Git history once
-per workflow run with the snapshot-pinned Gitleaks. Failed setup and formatting diagnostics are sanitized and bounded to nine
-16 KiB excerpts per phase, then retained for seven days. Attempt logs over 1 MiB are skipped. Tool payloads and raw
-logs are excluded from uploads. Hosted results are asynchronous evidence; local passes do
-not establish macOS or hosted success. Simulator measurements, browser provisioning,
-publication and deployment remain separately selected operations.
+The [tooling receipt](.toko-tooling.snapshot) records the installed bundle.
+After updating its Cargo selection, run `make toko-tooling-preview` to review
+the changes and `make toko-tooling-update` to apply them. Run
+`make qualification-tooling-check` to verify the snapshot and both workspaces.
 
 ## Design and evidence
 

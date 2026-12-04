@@ -2,8 +2,8 @@
 
 Scope: `Bytes<N>`, `Text<N>`, `List<T, N>`, `BytesRef<'a, N>` and
 `TextRef<'a, N>`. These are explicit consumer-selected field contracts.
-They do not automatically rewrite consumer Serde layouts. The subsequent
-[packed fields](packed.md) is a separate opt-in representation.
+They do not automatically rewrite consumer Serde layouts. Consumers can also choose the
+[packed representation](packed.md).
 
 Source provenance: `2dc434b10bec2fca92345d940dbfedc05993e9d5`,
 `crates/ic-wire/src/bounded/mod.rs` and `bounded/borrowed/mod.rs`.
@@ -14,12 +14,10 @@ SHA-256 of the inspected committed sources:
 | `bounded/mod.rs` | `7be5af1d71fb91dca14400d2afa6fcf73c1bd6f68a0a4f0ec066640ef13ea4a1` |
 | `bounded/borrowed/mod.rs` | `7f44fa97365da377131702165a97587b90968c87c26ca7da4a83befe6b2c8753` |
 
-Destination: `fields/mod.rs` and `fields/borrowed.rs`. Reuse is limited to these
-five field adapters and their Serde visitors. Preserve root licensing. Retain
-their visitor result types and delegation so type-size charges do not change.
-Remove the bounded-list special-case dispatch and inline attributes; one list
-reader handles every bound. This is a consolidation candidate, with no measured
-size/performance claim. No packed code or host metadata is imported.
+The [owned adapters](../../crates/ic-wire/src/fields/mod.rs) and
+[borrowed views](../../crates/ic-wire/src/fields/borrowed.rs) retain the
+visitors’ result types for admission accounting. Bounded lists of every
+length use the same reader.
 
 | Contract | Required behavior |
 | --- | --- |

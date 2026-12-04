@@ -1,9 +1,7 @@
-# Candidate TypeScript runtime
+# TypeScript runtime
 
-Destination: one interpreter for the schema subset admitted by ValidatedRegistry,
-used by generated payload and request/response modules. No SDK, endpoint,
-authentication, retries, deployment or generated per-record byte writers belong
-here. Rust continues to use one published Serde/Postcard codec.
+Generated payload and method modules share the bundled interpreter for schemas
+admitted by `ValidatedRegistry`. Applications own transport and authentication.
 
 The admitted runtime kinds include scalars, bytes/text, ordinary and packed
 containers, tuples, arrays, results, options, records, enums and named references.

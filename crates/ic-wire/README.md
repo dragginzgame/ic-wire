@@ -41,8 +41,7 @@ Selecting an adapter is a consumer schema decision, never an automatic rewrite.
 
 `Packed<T, N>` bounds the element count for any supported packed word type;
 `Packed<T>` omits the field bound. Both use the fallible `new(Vec<T>)` constructor.
-Use `Packed<i16, N>` in place of the removed `PackedI16<N>`; there is no old-name
-alias. Browser metadata uses one `packed` kind with a word and optional maximum.
+Browser metadata uses one `packed` kind with a word and optional maximum.
 
 Limits govern bytes, conservative allocation charges, traversal nodes and depth.
 Allocation accounting is conservative and differs from measured heap usage.
@@ -75,18 +74,11 @@ limit for `N` in either layout.
 | Most values require many varint bytes | `Packed<T, N>` for fixed-width words | Check typical and largest allowed messages against your byte budget. |
 | Encoding or decoding a large list dominates IC instructions | Try `Packed<T, N>`, even for small integers | Measure encode and decode on the target canister and check the larger small-value payload fits. |
 
-For short lists, include typical lengths in the decision. On the measured opt-z
-canister, a single small `u32` used 2 bytes and 1,075 encode instructions with
-`List`, versus 5 bytes and 1,121 instructions with `Packed`. At 16 such values,
-`Packed` used fewer instructions for both encoding and decoding, while `List`
-still produced the shorter payload.
-
-For example, 4,096 copies of `1_u32` use 4,098 ordinary payload bytes or
-16,387 packed bytes. With 4,096 copies of `u32::MAX`, the ordinary payload
-grows to 20,482 bytes and the packed payload stays at 16,387. If both layouts
-meet your budgets and you already ship one, keep the existing layout. Select
-once per schema: switching layouts per message changes how the receiver must
-decode the field.
+Compare complete payloads, including the root’s one-byte empty extension block.
+A list of 4,096 copies of `1_u32` uses 4,099 bytes with ordinary encoding and
+16,388 bytes with packed encoding. For 4,096 copies of `u32::MAX`, ordinary
+encoding grows to 20,483 bytes and packed encoding stays at 16,388. Choose
+the layout per schema so the reader knows which representation to decode.
 
 ### Floating-point lists
 
@@ -103,7 +95,7 @@ plus the count prefix. Choose the adapter for bulk traversal and boolean-byte
 validation. If payload size matters, compare a bounded flag count and a
 length-prefixed bitmap. In the measured Wire layout the bitmap costs one extra
 byte at one flag, ties at two, and first saves a byte at three. At 128 flags
-it uses 19 bytes versus 130. Specify bit order and enforce the flag bound and
+it uses 20 payload bytes versus 131. Specify bit order and enforce the flag bound and
 exactly `ceil(count / 8)` bytes when decoding.
 
 For a list of 16- or 32-byte hashes, `Packed<[u8; W], N>`
@@ -126,8 +118,8 @@ schema alone cannot tell you.
 
 For consecutive repeats of the same enum state, compare a list of tags with
 ordered `(state, run_length)` pairs. For 256 states with runs of eight, pairs
-used 65 Wire bytes versus 258 for tags. When the state changed every entry,
-pairs used 514 bytes. Measure both patterns and bound the sum of run lengths
+used 66 Wire payload bytes versus 259 for tags. When the state changed every entry,
+pairs used 515 bytes. Measure both patterns and bound the sum of run lengths
 before expanding the list.
 
 ## Optional schema features

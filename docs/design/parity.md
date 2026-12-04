@@ -10,9 +10,9 @@ or runtime is retained as a comparison oracle.
 | Admission | Byte, allocation-charge, node and depth allowances; typed errors |
 | Fields | Explicit bytes, text, lists, borrowed views and generic packed words |
 | Domain adapters | Bool, finite floats, nonzero-i64 and heap-u64 Serde adapters |
-| Host tooling | Validated graph, strict derive, named collection and rooted advice |
+| Optional schema tooling (native and Wasm) | Validated graph, strict derive, named collection and rooted advice |
 | Clients | Generated payload/method modules and one bundled TypeScript runtime |
-| Identities | Optional host integration with published Platform Types |
+| Identities | Optional schema integration with published Platform Types |
 | Execution and deployment | Owned downstream; no Wire endpoint or executor |
 
 [Architecture](../DESIGN.md) describes ownership and current API decisions.
